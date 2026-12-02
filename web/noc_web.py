@@ -35,7 +35,7 @@ from flask import (Flask, render_template, request, jsonify, session,
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.12.0"
+APP_VERSION = "5.13.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
