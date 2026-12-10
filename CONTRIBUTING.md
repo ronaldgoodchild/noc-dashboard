@@ -25,6 +25,16 @@ python -m unittest discover -s tests -v
 ```
 These use temporary synthetic settings and do not start monitoring real targets.
 
+Browser tests (`tests/test_browser.py`) drive the real web app in headless Chromium:
+log in, check the cards, sidebar and down-server names, open the Overview page.
+They are skipped unless Playwright is installed:
+```
+pip install playwright
+python -m playwright install chromium
+python -m unittest tests.test_browser -v
+```
+They only check `127.0.0.1` and the reserved test address `192.0.2.1`.
+
 ## Ground rules
 - Never include real credentials, IP addresses, share names, logs or personal data in issues or PRs.
 - Be kind - we follow the [Code of Conduct](CODE_OF_CONDUCT.md).
