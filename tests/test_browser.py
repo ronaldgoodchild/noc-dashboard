@@ -1,0 +1,175 @@
+"""End-to-end browser tests for the web dashboard (Playwright + headless Chromium).
+
+These start the real Flask app in a subprocess with a throw-away data folder, then
+drive it the way a person would: log in, read the header, open the Overview page.
+
+They are skipped when Playwright is not installed, so the plain unit-test run keeps
+working. To run them locally:
+
+    pip install playwright
+    python -m playwright install chromium
+    python -m unittest tests.test_browser -v
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ImportError:  # pragma: no cover - depends on the environment
+    sync_playwright = None
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+WEB_APP = os.path.join(ROOT, "web", "noc_web.py")
+
+USER = "e2e-user"
+PASSWORD = "e2e-test-password"
+
+# 127.0.0.1 answers; 192.0.2.1 is TEST-NET-1 (RFC 5737) and never does.
+TEST_NODES = [
+    {"group": "Servers", "name": "Loopback Box", "ip": "127.0.0.1",
+     "description": "Always up", "connections": [], "tags": ["e2e"]},
+    {"group": "Network", "name": "Ghost Router", "ip": "192.0.2.1",
+     "description": "Always down", "connections": [], "tags": ["e2e"]},
+]
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright is not installed")
+class TestDashboardInBrowser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data_dir = tempfile.TemporaryDirectory()
+        with open(os.path.join(cls.data_dir.name, "noc_settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"auth_user": USER, "auth_pass": PASSWORD,
+                       "secret_key": "e2e-secret", "scan_interval": 5}, f)
+        cls.port = _free_port()
+        # Point the "up" node at the dashboard's own port so its TCP check always
+        # succeeds, even on CI runners where ICMP ping is not allowed.
+        nodes = json.loads(json.dumps(TEST_NODES))
+        nodes[0]["connections"] = [{"type": "HTTP", "port": cls.port}]
+        with open(os.path.join(cls.data_dir.name, "noc_servers.json"), "w", encoding="utf-8") as f:
+            json.dump(nodes, f)
+
+        cls.base = f"http://127.0.0.1:{cls.port}"
+        env = dict(os.environ, NOC_DATA_DIR=cls.data_dir.name, PYTHONUNBUFFERED="1")
+        cls.log = open(os.path.join(cls.data_dir.name, "server.out"), "w+", encoding="utf-8")
+        cls.server = subprocess.Popen(
+            [sys.executable, WEB_APP, "--host", "127.0.0.1", "--port", str(cls.port)],
+            env=env, stdout=cls.log, stderr=subprocess.STDOUT)
+        cls._wait_for_server()
+
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch()
+
+    @classmethod
+    def _wait_for_server(cls):
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if cls.server.poll() is not None:
+                break
+            try:
+                with urllib.request.urlopen(cls.base + "/login", timeout=2) as r:
+                    if r.status == 200:
+                        return
+            except OSError:
+                time.sleep(0.3)
+        cls.log.seek(0)
+        output = cls.log.read()
+        cls._stop_server()
+        raise RuntimeError("NOC web app did not start:\n" + output)
+
+    @classmethod
+    def _stop_server(cls):
+        if cls.server.poll() is None:
+            cls.server.terminate()
+            try:
+                cls.server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                cls.server.kill()
+        cls.log.close()
+        cls.data_dir.cleanup()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls._stop_server()
+
+    def setUp(self):
+        self.context = self.browser.new_context(viewport={"width": 1400, "height": 900})
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(30000)
+        self.js_errors = []
+        self.page.on("pageerror", lambda err: self.js_errors.append(str(err)))
+
+    def tearDown(self):
+        self.context.close()
+
+    def _login(self, password=PASSWORD):
+        self.page.goto(self.base + "/login")
+        self.page.fill('input[name="username"]', USER)
+        self.page.fill('input[name="password"]', password)
+        self.page.locator('input[name="password"]').press("Enter")
+
+    # ── tests ────────────────────────────────────────────────────────────────
+
+    def test_wrong_password_is_rejected(self):
+        self._login(password="not-the-password")
+        expect(self.page.get_by_text("Invalid credentials")).to_be_visible()
+        self.assertIn("/login", self.page.url)
+
+    def test_dashboard_requires_login(self):
+        self.page.goto(self.base + "/overview")
+        self.assertIn("/login", self.page.url)
+
+    def test_dashboard_shows_cards_sidebar_and_down_server(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        cards = self.page.locator("#cardsArea")
+        expect(cards).to_contain_text("Loopback Box")
+        expect(cards).to_contain_text("Ghost Router")
+
+        # Sidebar lists the groups
+        nav = self.page.locator("#sidebarNav")
+        expect(nav).to_contain_text("Servers")
+        expect(nav).to_contain_text("Network")
+
+        # Wait for a scan to finish (1 of 2 up), then the header names only the down server
+        expect(self.page.locator("#hstat-online")).to_have_text("1/2", timeout=45000)
+        down = self.page.locator("#hstat-offline-names")
+        expect(down).to_be_visible()
+        expect(down).to_have_text("Ghost Router")
+        self.assertEqual(self.js_errors, [])
+
+    def test_overview_page_kpis_and_charts(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.get_by_role("link", name="Overview").click()
+        self.page.wait_for_url(self.base + "/overview")
+        expect(self.page.locator("#kpi-total")).to_have_text("2", timeout=45000)
+        for chart in ("#chStatus", "#chOnline", "#chResp"):
+            expect(self.page.locator(chart)).to_be_visible()
+        self.assertEqual(self.js_errors, [])
+
+    def test_logout_ends_the_session(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.goto(self.base + "/logout")
+        self.page.goto(self.base + "/")
+        self.assertIn("/login", self.page.url)
+
+
+if __name__ == "__main__":
+    unittest.main()
