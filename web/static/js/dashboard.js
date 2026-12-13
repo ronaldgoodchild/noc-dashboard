@@ -4,6 +4,7 @@ let countdown = 30;
 let countdownTimer = null;
 let refreshTimer = null;
 let collapsedGroups = new Set();
+let expandedHosts = new Set();   // IPs whose detail row is open; survives the auto-refresh
 let currentFilter = { type: 'all', value: '' };   // all | group | favorites | offline
 
 // ─── API Helpers ─────────────────────────────────────────────────────────
@@ -306,6 +307,7 @@ function toggleRail()    { document.getElementById('rightRail').classList.toggle
 
 // ─── Mini Card ────────────────────────────────────────────────────────────
 function renderMiniCard(n) {
+    const hasGlances = !!n.glances_info;   // has the expandable detail row
     const isMaint  = n.in_maintenance;
     const dotCls   = isMaint ? 'status-maint' : (n.online ? 'status-online'  : 'status-offline');
     const cardGlow = isMaint ? 'card-maint'   : (n.online ? 'card-online'    : 'card-offline');
@@ -351,8 +353,8 @@ function renderMiniCard(n) {
         </div>`;
     }).join('');
 
-    // Inline stat chips (Plex, Synology, etc.)
-    const stats = (n.stats && n.stats.length)
+    // Inline stat chips (Plex, Synology, etc.); Glances hosts show more in the detail row below
+    const stats = (!hasGlances && n.stats && n.stats.length)
         ? `<div class="mini-stats">${n.stats.map(s =>
             `<div class="mini-stat">
                 <div class="mini-stat-val">${escHtml(String(s.val))}</div>
@@ -380,7 +382,7 @@ function renderMiniCard(n) {
         : `<button class="btn btn-sm btn-outline" onclick="downloadRdp('${escHtml(n.ip)}')" title="Download RDP file">🖥️ RDP</button>`;
 
     // Sparkline (shown when data is available)
-    const sparkHtml = (n.sparkline && n.sparkline.length > 3)
+    const sparkHtml = (!hasGlances && n.sparkline && n.sparkline.length > 3)
         ? `<div class="mini-sparkline">${renderSparkline(n.sparkline)}</div>` : '';
 
     // Last-seen line for offline nodes
@@ -420,12 +422,13 @@ function renderMiniCard(n) {
         ${bulkChk}
         <span class="mini-dot ${dotCls}" title="${msLabel}"></span>
 
-        <div class="mini-header">
+        <div class="mini-header" ${hasGlances ? `style="cursor:pointer;" onclick="toggleCardExpand('${escHtml(n.ip)}')" title="Click to ${expandedHosts.has(n.ip) ? 'hide' : 'show'} System / Storage / Containers / Network"` : ''}>
             ${iconHtml}
             <div class="mini-title-block">
                 <div class="mini-name">${favBtn} ${escHtml(n.name)}</div>
                 <div class="mini-ip">${ipLine}</div>
             </div>
+            ${hasGlances ? `<span class="mini-chevron" style="color:var(--text-dim);font-size:0.9rem;margin-right:0.3rem;">${expandedHosts.has(n.ip) ? '▲' : '▼'}</span>` : ''}
             <span class="mini-ms ${msCls}">${msLabel}</span>
         </div>
 
@@ -462,7 +465,7 @@ function renderMiniCard(n) {
             <button class="btn btn-sm btn-outline" onclick="showEditServer('${escHtml(n.ip)}')">✏️ Edit</button>
             <button class="btn btn-sm btn-danger"  onclick="deleteServer('${escHtml(n.ip)}')">🗑️ Del</button>
         </div>
-    </div>`;
+    </div>` + (hasGlances ? _glancesDetailRow(n.ip, n.glances_info, n.share_usage) : '');
 }
 
 function renderSparkline(data) {
@@ -1083,6 +1086,121 @@ async function showSystemInfo(ip) {
         }
     }
 
+    // ── Glances (nicolargo/glances agent) ───────────────────────────────────
+    if (data.type === 'glances') {
+        html = '';   // reset and build from scratch, same as noc-agent above
+
+        html += `<div style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1rem;">
+            ${_agentStat(data.cpu_pct?.toFixed(1)+'%','CPU', data.cpu_pct)}
+            ${_agentStat(data.ram_pct?.toFixed(1)+'%','RAM', data.ram_pct)}
+            ${_agentStat(data.uptime_str||'?','UPTIME', 0)}
+            ${_agentStat((data.containers?.length ?? 0),'CONTAINERS', 0)}
+        </div>`;
+
+        // CPU
+        html += _agentSection('CPU');
+        html += `<div class="form-row"><label>Cores</label><div>${data.cpu_cores||'?'}</div></div>`;
+        html += _agentBar('Overall Usage', data.cpu_pct||0);
+        if (data.load_avg) {
+            html += `<div class="form-row"><label>Load avg (1/5/15m)</label><div>${data.load_avg.map(v=>(v??0).toFixed(2)).join(' / ')}</div></div>`;
+        }
+
+        // Memory
+        html += _agentSection('Memory');
+        html += _agentBar('RAM Used', data.ram_pct||0, `${data.ram_used_gb??'?'} GB / ${data.ram_total_gb??'?'} GB`);
+
+        // Storage
+        if (data.volumes && data.volumes.length) {
+            html += _agentSection('Storage');
+            data.volumes.forEach(v => {
+                html += _agentBar(`${escHtml(v.label)} (${escHtml(v.fstype||'')})`,
+                    v.used_pct, `${v.used_gb} GB used &nbsp;/&nbsp; ${v.total_gb} GB total &nbsp;·&nbsp; ${v.free_gb} GB free`);
+            });
+        }
+
+        // Physical Disks — on RAID/SHR NASes (Synology etc.) the Storage
+        // section above only shows one pooled volume no matter how many
+        // bays are populated, so list the raw drives Glances can see too.
+        if (data.physical_disks && data.physical_disks.length) {
+            html += _agentSection(`Physical Disks (${data.physical_disks.length})`);
+            html += `<div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+                ${data.physical_disks.map(pd => `
+                    <div style="flex:1;min-width:140px;background:var(--card-border);border-radius:8px;padding:0.5rem 0.7rem;">
+                        <div style="font-family:monospace;font-weight:700;font-size:0.85rem;">/dev/${escHtml(pd.name)}</div>
+                        <div style="font-size:0.7rem;color:var(--text-dim);">↓ ${_fmtBps(pd.read_bps)} &nbsp;↑ ${_fmtBps(pd.write_bps)}</div>
+                        <div style="font-size:0.65rem;color:var(--text-dim);">${pd.read_gb} GB read · ${pd.write_gb} GB written (lifetime)</div>
+                    </div>`).join('')}
+            </div>`;
+        }
+
+        // Network
+        if (data.net_ifaces && data.net_ifaces.length) {
+            html += _agentSection('Network');
+            data.net_ifaces.forEach(i => {
+                html += `<div class="form-row"><label>${escHtml(i.name)}</label><div style="font-family:monospace;">↓ ${_fmtBps(i.rx_bps)} &nbsp;·&nbsp; ↑ ${_fmtBps(i.tx_bps)}</div></div>`;
+            });
+        }
+
+        // Containers
+        if (data.containers && data.containers.length) {
+            html += _agentSection(`Containers  (${data.containers_running}/${data.containers.length} running)`);
+            html += `<table style="width:100%;border-collapse:collapse;font-size:0.78rem;font-family:monospace;">
+                <thead><tr style="background:var(--card-border);color:var(--text);">
+                    <th style="padding:0.4rem 0.6rem;text-align:left;">Name</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:left;">Image</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:left;">Status</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:right;">CPU%</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:right;">RAM</th>
+                </tr></thead><tbody>`;
+            data.containers.forEach((c, i) => {
+                const bg = i % 2 === 0 ? 'var(--card-bg)' : '#0d1629';
+                const statusColor = (c.status === 'running' || c.status === 'healthy' || c.status === 'starting') ? 'var(--green)' : 'var(--text-dim)';
+                html += `<tr style="background:${bg};">
+                    <td style="padding:0.3rem 0.6rem;">${escHtml(c.name)}</td>
+                    <td style="padding:0.3rem 0.6rem;color:var(--text-dim);">${escHtml(c.image)}</td>
+                    <td style="padding:0.3rem 0.6rem;color:${statusColor};">${escHtml(c.status)}</td>
+                    <td style="padding:0.3rem 0.6rem;text-align:right;">${c.cpu_pct}%</td>
+                    <td style="padding:0.3rem 0.6rem;text-align:right;color:var(--text-dim);">${c.mem_mb} MB</td>
+                </tr>`;
+            });
+            html += `</tbody></table>`;
+        }
+
+        // System
+        html += _agentSection('System');
+        html += `<div class="form-row"><label>Hostname</label><div>${escHtml(data.hostname||'?')}</div></div>`;
+        html += `<div class="form-row"><label>OS</label><div>${escHtml(data.os_name||'?')}</div></div>`;
+        html += `<div class="form-row"><label>Uptime</label><div style="color:var(--green)">${escHtml(data.uptime_str||'?')}</div></div>`;
+        html += `<div class="form-row"><label>Processes</label><div>${data.proc_count??'?'}</div></div>`;
+
+        // Top processes
+        if (data.top_processes && data.top_processes.length) {
+            html += _agentSection('Top Processes');
+            html += `<table style="width:100%;border-collapse:collapse;font-size:0.78rem;font-family:monospace;">
+                <thead><tr style="background:var(--card-border);color:var(--text);">
+                    <th style="padding:0.4rem 0.6rem;text-align:right;">PID</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:left;">Process</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:right;">CPU%</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:right;">MEM%</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:right;">RAM</th>
+                    <th style="padding:0.4rem 0.6rem;text-align:left;">User</th>
+                </tr></thead><tbody>`;
+            data.top_processes.forEach((p, i) => {
+                const bg = i % 2 === 0 ? 'var(--card-bg)' : '#0d1629';
+                const cpuC = p.cpu_pct > 50 ? 'var(--red)' : p.cpu_pct > 20 ? 'var(--yellow)' : 'var(--text)';
+                html += `<tr style="background:${bg};">
+                    <td style="padding:0.3rem 0.6rem;text-align:right;color:var(--text-dim);">${p.pid}</td>
+                    <td style="padding:0.3rem 0.6rem;">${escHtml(p.name)}</td>
+                    <td style="padding:0.3rem 0.6rem;text-align:right;color:${cpuC};font-weight:600;">${p.cpu_pct}%</td>
+                    <td style="padding:0.3rem 0.6rem;text-align:right;color:var(--text-dim);">${p.mem_pct}%</td>
+                    <td style="padding:0.3rem 0.6rem;text-align:right;color:var(--text-dim);">${p.mem_mb} MB</td>
+                    <td style="padding:0.3rem 0.6rem;color:var(--text-dim);">${escHtml(p.user||'')}</td>
+                </tr>`;
+            });
+            html += `</tbody></table>`;
+        }
+    }
+
     document.getElementById('sysInfoContent').innerHTML = html;
 }
 
@@ -1113,6 +1231,162 @@ function _agentBar(label, pct, detail) {
             <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
                          font-size:0.7rem;font-weight:700;color:#fff;">${pct.toFixed(1)}%</span>
         </div>
+    </div>`;
+}
+
+function _fmtBps(bytesPerSec) {
+    const b = bytesPerSec || 0;
+    if (b < 1024) return b.toFixed(0) + ' B/s';
+    if (b < 1024 ** 2) return (b / 1024).toFixed(1) + ' KB/s';
+    return (b / 1024 ** 2).toFixed(1) + ' MB/s';
+}
+
+// ── Click-to-expand Glances Detail row (System/Storage/Containers/Network) ──
+// Rendered synchronously as part of renderMiniCard()'s own template string,
+// straight from the glances_info the /api/status poll already carries — no
+// fetch on click needed, it's already there. Only its visibility toggles;
+// expandedHosts tracks which cards are open so that state survives the 30s
+// auto-refresh (which otherwise fully replaces the grid's innerHTML).
+function toggleCardExpand(ip) {
+    const wasOpen = expandedHosts.has(ip);
+    if (wasOpen) expandedHosts.delete(ip); else expandedHosts.add(ip);
+
+    const row = document.getElementById(`detailRow-${ip}`);
+    if (row) row.style.display = wasOpen ? 'none' : (row.dataset.showDisplay || 'grid');
+
+    // Flip the chevron next to the name without waiting for the next poll.
+    const card = document.querySelector(`.mini-card[data-ip="${CSS.escape(ip)}"]`);
+    const chevron = card ? card.querySelector('.mini-chevron') : null;
+    if (chevron) {
+        chevron.textContent = wasOpen ? '▼' : '▲';
+    }
+}
+
+function _detailCard(title, inner) {
+    return `<div style="background:var(--card-bg);border:1px solid var(--card-border);border-radius:10px;
+                padding:0.85rem 1rem;">
+        <div style="font-size:0.75rem;font-weight:700;color:var(--accent);letter-spacing:0.06em;
+                     text-transform:uppercase;margin-bottom:0.6rem;">${escHtml(title)}</div>
+        ${inner}
+    </div>`;
+}
+
+function _glancesDetailRow(ip, data, shareUsage) {
+    if (!data) return '';
+    const isOpen = expandedHosts.has(ip);
+    if (data.error) {
+        return `<div id="detailRow-${escAttr(ip)}" data-show-display="block" style="grid-column:1/-1;display:${isOpen ? 'block' : 'none'};color:var(--red);font-size:0.8rem;padding:0.3rem 0.2rem 0.6rem;">⚠️ ${escHtml(data.error)}</div>`;
+    }
+
+    // System card
+    const sysInner = `
+        ${_agentBar('CPU', data.cpu_pct || 0)}
+        ${_agentBar('RAM', data.ram_pct || 0, `${data.ram_used_gb ?? '?'} / ${data.ram_total_gb ?? '?'} GB`)}
+        <div style="font-size:0.72rem;color:var(--text-dim);margin-top:0.3rem;">
+            Up ${escHtml(data.uptime_str || '?')} &nbsp;·&nbsp; ${data.cpu_cores || '?'} cores
+            ${data.load_avg ? `&nbsp;·&nbsp; load ${data.load_avg.map(v => (v ?? 0).toFixed(2)).join('/')}` : ''}
+        </div>`;
+
+    // Storage card (volumes + physical disks together, compact)
+    let storeInner = '';
+    (data.volumes || []).forEach(v => {
+        storeInner += _agentBar(escHtml(v.label), v.used_pct, `${v.free_gb} GB free`);
+    });
+    if (shareUsage && shareUsage.shares && shareUsage.shares.length) {
+        // Real per-share usage (SSH+du, background-refreshed) — preferred
+        // over the raw physical-disk list when it's available for this host.
+        // Rendered as a bar, same as the volume above, scaled against the
+        // pool's total capacity so it's the same 0-100% axis and directly
+        // comparable to it.
+        const poolTotalGb = (data.volumes && data.volumes[0] && data.volumes[0].total_gb) || 0;
+        const fmtGb = g => g >= 1000 ? (g/1000).toFixed(2)+' TB' : g.toFixed(g < 1 ? 3 : 1)+' GB';
+        storeInner += `<div style="font-size:0.66rem;color:var(--text-dim);text-transform:uppercase;
+                letter-spacing:0.04em;margin:0.5rem 0 0.3rem;">
+            ${shareUsage.shares.length} Share${shareUsage.shares.length > 1 ? 's' : ''}
+            <span style="text-transform:none;letter-spacing:normal;">— updated ${escHtml(shareUsage.updated || '?')}</span>
+        </div>` + shareUsage.shares.map(s => {
+            const pct = poolTotalGb > 0 ? (s.gb / poolTotalGb) * 100 : 0;
+            return _agentBar(escHtml(s.name), pct, fmtGb(s.gb));
+        }).join('');
+        if (shareUsage.error) {
+            storeInner += `<div style="font-size:0.62rem;color:var(--yellow);margin-top:0.3rem;">
+                ⚠️ Last scan failed (${escHtml(shareUsage.error)}) — showing previous results.
+            </div>`;
+        }
+    } else if (data.synology_disks && data.synology_disks.length) {
+        // DSM's own Storage API — real model/size/temperature/health per
+        // physical disk, far richer than anything Glances' diskio can give.
+        storeInner += `<div style="font-size:0.66rem;color:var(--text-dim);text-transform:uppercase;
+                letter-spacing:0.04em;margin:0.5rem 0 0.3rem;">
+            ${data.synology_disks.length} Physical Disk${data.synology_disks.length > 1 ? 's' : ''}
+        </div>` + data.synology_disks.map(d => {
+            const ok = (d.status || '').toLowerCase() === 'normal';
+            const dot = ok ? 'var(--green)' : 'var(--red)';
+            const tempColor = d.temp !== 'N/A' && d.temp > 50 ? 'var(--red)' : d.temp !== 'N/A' && d.temp > 40 ? 'var(--yellow)' : 'var(--text-dim)';
+            return `<div style="padding:0.2rem 0;font-size:0.72rem;">
+                <div style="display:flex;align-items:center;gap:0.4rem;">
+                    <span style="width:7px;height:7px;border-radius:2px;background:${dot};flex-shrink:0;"></span>
+                    <span style="font-weight:600;">${escHtml(d.name)}</span>
+                    <span style="color:var(--text-dim);margin-left:auto;white-space:nowrap;">
+                        ${d.size_gb >= 1000 ? (d.size_gb/1000).toFixed(1)+' TB' : d.size_gb.toFixed(0)+' GB'}
+                        ${d.temp !== 'N/A' ? ` &nbsp;·&nbsp; <span style="color:${tempColor};">${d.temp}°C</span>` : ''}
+                    </span>
+                </div>
+                <div style="font-size:0.65rem;color:var(--text-dim);margin-left:1rem;">${escHtml(d.model)} — ${escHtml(d.status)}</div>
+            </div>`;
+        }).join('') +
+            `<div style="font-size:0.62rem;color:var(--text-dim);margin-top:0.35rem;font-style:italic;">
+                From DSM's Storage Manager — usage % isn't tracked per physical disk, only per volume (above).
+             </div>`;
+    } else if (data.physical_disks && data.physical_disks.length) {
+        storeInner += `<div style="font-size:0.66rem;color:var(--text-dim);text-transform:uppercase;
+                letter-spacing:0.04em;margin:0.5rem 0 0.3rem;">
+            ${data.physical_disks.length} Physical Disk${data.physical_disks.length > 1 ? 's' : ''}
+        </div>` + data.physical_disks.map(d => `
+            <div style="display:flex;align-items:center;gap:0.4rem;padding:0.15rem 0;font-size:0.72rem;">
+                <span style="width:7px;height:7px;border-radius:2px;background:var(--accent);flex-shrink:0;"></span>
+                <span style="font-family:monospace;font-weight:600;">/dev/${escHtml(d.name)}</span>
+                ${d.size_gb ? `<span style="color:var(--text-dim);">${d.size_gb >= 1000 ? (d.size_gb/1000).toFixed(1)+' TB' : d.size_gb.toFixed(0)+' GB'}</span>` : ''}
+                <span style="color:var(--text-dim);margin-left:auto;white-space:nowrap;">↓${_fmtBps(d.read_bps)} &nbsp;↑${_fmtBps(d.write_bps)}</span>
+            </div>`).join('') +
+            `<div style="font-size:0.62rem;color:var(--text-dim);margin-top:0.35rem;font-style:italic;">
+                Capacity shown per drive; usage % is only available at the array/volume level (above), not per physical disk.
+             </div>`;
+    }
+    if (!storeInner) storeInner = '<div style="font-size:0.75rem;color:var(--text-dim);">No storage data</div>';
+
+    // Containers card
+    let contInner;
+    if (data.containers && data.containers.length) {
+        const shown = data.containers.slice(0, 6);
+        contInner = `<div style="font-size:0.85rem;font-weight:700;margin-bottom:0.4rem;">
+            ${data.containers_running} / ${data.containers.length} running</div>` +
+            shown.map(c => {
+                const dot = (c.status === 'running' || c.status === 'healthy' || c.status === 'starting') ? 'var(--green)' : 'var(--text-dim)';
+                return `<div style="display:flex;align-items:center;gap:0.4rem;font-size:0.72rem;padding:0.12rem 0;">
+                    <span style="width:7px;height:7px;border-radius:50%;background:${dot};flex-shrink:0;"></span>
+                    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(c.name)}</span>
+                    <span style="color:var(--text-dim);">${c.cpu_pct}%</span>
+                </div>`;
+            }).join('') +
+            (data.containers.length > 6 ? `<div style="font-size:0.68rem;color:var(--text-dim);margin-top:0.2rem;">+${data.containers.length - 6} more</div>` : '');
+    } else {
+        contInner = '<div style="font-size:0.75rem;color:var(--text-dim);">No containers</div>';
+    }
+
+    // Network card
+    let netInner = `<div style="font-size:0.85rem;">↓ ${_fmtBps(data.net_rx_bps)} &nbsp;&nbsp; ↑ ${_fmtBps(data.net_tx_bps)}</div>`;
+    if (data.net_ifaces && data.net_ifaces.length) {
+        netInner += data.net_ifaces.slice(0, 4).map(i =>
+            `<div style="font-size:0.7rem;color:var(--text-dim);margin-top:0.25rem;">${escHtml(i.name)}: ↓${_fmtBps(i.rx_bps)} ↑${_fmtBps(i.tx_bps)}</div>`
+        ).join('');
+    }
+
+    return `<div id="detailRow-${escAttr(ip)}" data-show-display="grid" style="grid-column:1/-1;display:${isOpen ? 'grid' : 'none'};grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0.75rem;padding:0.3rem 0 0.85rem;">
+        ${_detailCard('System', sysInner)}
+        ${_detailCard('Storage', storeInner)}
+        ${_detailCard('Containers', contInner)}
+        ${_detailCard('Network', netInner)}
     </div>`;
 }
 

@@ -75,6 +75,14 @@ On first run the web app **generates a random admin password** and prints it in 
 
 **Agent** (on each PC you want CPU/RAM/disk stats from): `pip install psutil` then `python web/noc_agent.py` - it prints an API key on first run to paste into the server card.
 
+**Glances:** run [Glances](https://github.com/nicolargo/glances) as a web server (`glances -w`, port 61208) on a machine and add the tag `glances` to its card. Click the card to open a row with CPU, RAM, disks, containers and network. Tag a Synology NAS `synology` as well to get its volumes and disk health from DSM. Two optional tables in `noc_settings.json` (restart to apply):
+
+```json
+"disk_capacity_gb": {"192.168.1.10": {"sda": 4000.8, "sdb": 4000.8}},
+"share_scan_hosts": {"192.168.1.10": "/volume1"}
+```
+`disk_capacity_gb` fills in disk sizes that Glances cannot report. `share_scan_hosts` measures each shared folder every 30 minutes over SSH (`du`), using the login of the first share on that card.
+
 **Cameras:** the 📹 button opens a camera grid; add cameras under *Manage cameras*. A camera can be a link that opens in a new tab, an embedded player page (for example [go2rtc](https://github.com/AlexxIT/go2rtc) `stream.html?src=NAME`, which also bridges RTSP and Nest cameras), an HLS `.m3u8` stream or an MJPEG / snapshot URL. Nothing streams until you click a tile, so battery cameras stay asleep. Camera URLs (including any login in them) are stored in plain text in `noc_cameras.json`.
 
 **Speed test:** `speedtest-cli` (installed with the requirements) uses a single connection and reads low on fast lines. For accurate numbers install the official [Ookla Speedtest CLI](https://www.speedtest.net/apps/cli) (check its licence first) as `speedtest` on the PATH or as `/usr/local/bin/speedtest-ookla`; the app uses it automatically.
