@@ -14,6 +14,7 @@ noc_status*.json
 noc_speedtest*.json
 noc_cameras*.json
 noc_calendar*.json
+noc_history.db*
 noc_known_hosts
 noc_agent_settings.json
 noc_events*.log

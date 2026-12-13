@@ -33,7 +33,7 @@
 
 <h2>Uptime &amp; latency</h2>
 <div class="section">
-    <div class="row"><span class="lbl">Uptime</span><b>{{ uptime(r.uptime_pct) }}</b> <span class="dim small">({{ r.checks_up }} of {{ r.checks }} checks since the NOC started)</span></div>
+    <div class="row"><span class="lbl">Uptime</span><b>{{ uptime(r.uptime_pct) }}</b> <span class="dim small">({{ r.checks_up }} of {{ r.checks }} checks, last 30 days at most)</span></div>
     <div class="row"><span class="lbl">Avg ping</span>{% if r.avg_ms is none %}—{% else %}{{ r.avg_ms }} ms{% endif %}</div>
     <div class="row"><span class="lbl">Min / max</span>{% if r.min_ms is none %}—{% else %}{{ r.min_ms }} ms / {{ r.max_ms }} ms{% endif %}</div>
 </div>
@@ -43,6 +43,12 @@
     {% if r.history %}<div class="blocks">{% for v in r.history %}<i class="{{ 'good' if v >= 0 else 'bad' }}" style="width:{{ block_width }}px" title="{{ v ~ ' ms' if v >= 0 else 'offline' }}"></i>{% endfor %}</div>
     <div class="dim small" style="margin-top:4px">← oldest &nbsp; newest →</div>
     {% else %}<span class="dim small">No history yet: it fills up as scans run.</span>{% endif %}
+</div>
+
+<h2>Outages in the last 30 days</h2>
+<div class="section">
+    {% for o in outages %}<div class="row"><span class="lbl">{{ o.start }}</span>{% if o.open %}<b class="bad">down for {{ o.length }}, still down</b>{% else %}down for {{ o.length }}{% endif %}</div>
+    {% else %}<span class="dim small">None recorded.</span>{% endfor %}
 </div>
 
 <h2>System resources</h2>

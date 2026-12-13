@@ -246,6 +246,12 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator("#diskEmpty")).to_be_visible()       # no server reports disks here
         expect(self.page.locator(".up-row")).to_have_count(2)
         expect(self.page.locator(".up-row").nth(1).locator("i.bad").last).to_have_attribute("title", re.compile("Down: Ghost Router"))
+        self.page.get_by_role("button", name="30 days").click()
+        expect(self.page.locator(".up-row").first.locator("i")).to_have_count(60)
+        self.page.reload()                                            # the chosen period is remembered
+        expect(self.page.locator("#rangePick .on")).to_have_text("30 days")
+        expect(self.page.locator(".up-row").nth(1).locator("i.bad")).to_have_count(1)
+        self.page.get_by_role("button", name="Over time").click()
         self.page.get_by_role("button", name="Refresh").click()       # second draw updates in place
         self.page.locator("#themeToggle").click()
         self.assertEqual(self.js_errors, [])

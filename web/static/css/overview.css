@@ -64,6 +64,11 @@ body.light .ov-header { background:#e2e8f0; }
 .net-bars { display:flex; align-items:flex-end; gap:3px; flex:1; min-height:24px; max-height:90px; }
 .net-bars i { flex:1; background:var(--accent); opacity:.55; border-radius:2px 2px 0 0; }
 .net-bars i:last-child { opacity:1; }
+.seg { display:inline-flex; border:1px solid var(--card-border); border-radius:6px; overflow:hidden; margin-left:auto; }
+.h2-note + .seg { margin-left:0.5rem; }
+.seg button { background:transparent; border:none; color:var(--text-dim); font-size:0.68rem; padding:0.15rem 0.5rem; cursor:pointer; white-space:nowrap; }
+.seg button:hover { color:var(--accent); }
+.seg button.on { background:var(--accent); color:#fff; }
 /* Uptime by group */
 .h2-note { margin-left:auto; text-transform:none; font-weight:400; font-size:0.68rem; color:var(--text-dim); }
 .up-box { display:flex; flex-direction:column; justify-content:space-evenly; gap:4px; overflow:auto; }
