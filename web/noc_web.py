@@ -470,11 +470,23 @@ def check_port(host, port, timeout=PING_TIMEOUT):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(timeout)
         s.connect((resolved, port))
-        ms = int((time.monotonic() - start) * 1000)
+        ms = round((time.monotonic() - start) * 1000, 1)
         s.close()
-        return True, max(ms, 1)
+        return True, max(ms, 0.1)
     except Exception:
         return False, 0
+
+
+_icmp_warned = False
+
+
+def _warn_icmp_blocked():
+    """Log once that the OS refuses ICMP, so "offline" is not mistaken for a dead server."""
+    global _icmp_warned
+    if not _icmp_warned:
+        _icmp_warned = True
+        log_event("ICMP ping blocked - run: sudo setcap cap_net_raw+ep $(which ping), "
+                  "or add the NET_RAW capability to the container", "WARN")
 
 
 def ping_host(host, timeout=PING_TIMEOUT):
@@ -489,6 +501,9 @@ def ping_host(host, timeout=PING_TIMEOUT):
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 2)
         out = result.stdout
         if result.returncode != 0:
+            stderr = (result.stderr or "").lower()
+            if "permission" in stderr or "not permitted" in stderr:
+                _warn_icmp_blocked()
             return False, 0
         # Windows exits 0 for "Destination host unreachable" replies from a router;
         # a real echo reply always carries a TTL.
@@ -497,8 +512,8 @@ def ping_host(host, timeout=PING_TIMEOUT):
         for line in out.splitlines():
             m = re.search(r"time\s*([=<])\s*([\d.]+)\s*ms", line, re.IGNORECASE)
             if m:
-                return True, max(1, int(float(m.group(2))))
-        return True, 1
+                return True, max(0.1, round(float(m.group(2)), 1))
+        return True, 0.1
     except Exception:
         return False, 0
 
@@ -541,7 +556,7 @@ def do_scan():
         scan_running = True
 
     try:
-        all_checks = []  # list of (ip_key, host, port, name)
+        all_checks = []  # list of (ip_key, host, port, name, port_is_set)
 
         for node in nodes:
             ip = node.get("ip", "")
@@ -549,6 +564,8 @@ def do_scan():
                 continue
             name = node.get("name", ip)
             conns = _get_connections(node)
+            # Did the user choose a port, or is it only our guess?
+            port_is_set = bool(node.get("connections") or node.get("port") or node.get("type"))
             # Use first connection's port for primary check
             if conns:
                 primary = conns[0]
@@ -561,11 +578,12 @@ def do_scan():
                 host = parts[0]
                 try:
                     port = int(parts[1])
+                    port_is_set = True
                 except ValueError:
                     host = ip
             else:
                 host = ip
-            all_checks.append((ip, host, port, name))
+            all_checks.append((ip, host, port, name, port_is_set))
 
             # Sub-hosts
             for h in node.get("hosts", []):
@@ -590,28 +608,34 @@ def do_scan():
                     h_check_host = h_ip.split(":")[0]
                     h_check_port = 80
                 all_checks.append((ip_key, h_check_host, h_check_port,
-                                   f"{name} → {h_label}"))
+                                   f"{name} → {h_label}", bool(h_port or h_proto)))
 
         # Run checks in parallel threads
         results = {}
         results_lock = threading.Lock()
 
-        def check_one(ck_ip_key, ck_host, ck_port, ck_name):
-            online, ms = check_port(ck_host, ck_port)
-            # If port check fails, try ICMP ping
-            if not online:
+        def check_one(ck_ip_key, ck_host, ck_port, ck_name, ck_port_is_set):
+            online, ms = check_port(ck_host, ck_port) if ck_port else (False, 0)
+            if online and ms <= 1:
+                # A TCP connect on the LAN is often under 1 ms; ICMP gives the real round trip
+                _, ping_ms = ping_host(ck_host)
+                if ping_ms > 0.1:
+                    ms = ping_ms
+            elif not online and not (ck_port and ck_port_is_set):
+                # A port the user chose is authoritative: if it is closed the service is down,
+                # even when the host still answers ping. ICMP decides only when no port is set.
                 online, ms = ping_host(ck_host)
             with results_lock:
                 results[ck_ip_key] = {"online": online, "ms": ms, "name": ck_name}
 
         threads = []
-        for ip_key, host, port, name in all_checks:
-            t = threading.Thread(target=check_one, args=(ip_key, host, port, name))
+        for ip_key, host, port, name, port_is_set in all_checks:
+            t = threading.Thread(target=check_one, args=(ip_key, host, port, name, port_is_set))
             t.start()
             threads.append(t)
 
         for t in threads:
-            t.join(timeout=PING_TIMEOUT + 3)
+            t.join(timeout=2 * PING_TIMEOUT + 3)   # a TCP check can be followed by a ping
 
         # Update global state
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1972,6 +1996,14 @@ def api_ping():
                 cmd = ["ping", "-c", "1", "-W", str(PING_TIMEOUT), host]
             r = subprocess.run(cmd, capture_output=True, text=True,
                                timeout=PING_TIMEOUT + 3)
+            # Permission / capability errors (Docker, restricted Linux) are not "host down"
+            stderr = (r.stderr or "").lower()
+            if r.returncode != 0 and ("permission" in stderr or "not permitted" in stderr):
+                return jsonify({
+                    "error": "ICMP ping is blocked on this server (Docker/Linux permissions). "
+                             "Fix: sudo setcap cap_net_raw+ep $(which ping), "
+                             "or add --cap-add=NET_RAW to your docker run command."
+                }), 503
             if r.returncode == 0:
                 for line in r.stdout.splitlines():
                     if "time=" in line or "time<" in line:
