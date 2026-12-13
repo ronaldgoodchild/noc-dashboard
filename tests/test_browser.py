@@ -201,6 +201,22 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.page.locator("#themeToggle").click()
         self.assertEqual(self.js_errors, [])
 
+    def test_calendar_item_survives_a_reload(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.locator(".cal-day.today").click()
+        self.page.fill("#calText", "Patch <b>night</b>")
+        with self.page.expect_response("**/api/calendar"):
+            self.page.locator(".cal-add").get_by_role("button").click()
+        self.page.reload()
+        today = self.page.locator(".cal-day.today.has")
+        today.click()
+        expect(self.page.locator("#calModalList .ci-text")).to_have_text("Patch <b>night</b>")
+        with self.page.expect_response("**/api/calendar"):
+            self.page.get_by_title("Delete").click()
+        expect(today).to_have_count(0)
+        self.assertEqual(self.js_errors, [])
+
     def test_logout_ends_the_session(self):
         self._open_console()
         self.page.goto(self.base + "/logout")
