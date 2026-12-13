@@ -7,7 +7,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
 | **Desktop** (v2.5.0) | [`desktop/`](desktop/) | Python + Tkinter, Windows | A wall-display PC or your admin workstation |
-| **Web** (v5.14.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
+| **Web** (v5.15.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
 
@@ -39,7 +39,8 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - Multi-protocol server cards: SMB, RDP, SSH, FTP/FTPS, Telnet, HTTP/HTTPS, Plex, custom ports
 - Network share browser, saved credentials and one-click drive mapping (desktop)
 - **Overview page** (web): online / offline, average CPU and RAM, storage, response times and internet speed, with graphs over time
-- **Camera grid**, maintenance **calendar** and printable **reports** (web)
+- **Pop-up alert** in the browser for outages and nearly full disks, and a red "Needs attention" list on the console (web)
+- **Camera grid**, optional maintenance **calendar** and printable **reports** (web)
 - [Glances](https://github.com/nicolargo/glances) hosts: CPU, RAM, disks, containers and network in one click (web)
 - Sub-hosts (VMs, clusters, multi-service boxes) under one card, tags, filters, search
 - Maintenance mode with timed windows (alerts suppressed)

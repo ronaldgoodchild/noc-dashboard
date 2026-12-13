@@ -43,9 +43,10 @@
 
     <div class="empty" id="chartNote" style="padding:0;" hidden>The graphs need Chart.js from the jsDelivr CDN, which could not be loaded (offline?). The tiles still update.</div>
     <div class="charts">
-        <div class="chart-card"><h2>🗂️ Server status</h2><div class="chart-box"><canvas id="chStatus"></canvas></div></div>
-        <div class="chart-card"><h2>🖥 CPU &amp; RAM (avg) over time</h2><div class="chart-box"><canvas id="chCpuRam"></canvas></div></div>
-        <div class="chart-card"><h2>🟢 Online servers over time</h2><div class="chart-box"><canvas id="chOnline"></canvas></div></div>
+        <div class="chart-card"><h2>🗂️ Servers by group</h2><div class="chart-box"><canvas id="chGroups"></canvas></div></div>
+        <div class="chart-card{% if not show_calendar %} chart-span2{% endif %}"><h2>🟩 Uptime by group <span class="h2-note" id="upNote"></span></h2><div class="chart-box up-box" id="upRows"></div></div>
+        <div class="chart-card"><h2>🖥 CPU &amp; RAM by server (%)</h2><div class="chart-box"><canvas id="chHosts"></canvas><div class="empty" id="hostEmpty" hidden>No server reports CPU and RAM yet<br><span style="font-size:0.7rem;">(NAS, Glances or noc-agent)</span></div></div></div>
+        {% if show_calendar %}
         <div class="chart-card">
             <h2>📅 <span id="calTitle">Calendar</span>
                 <span style="margin-left:auto; display:flex; gap:4px;">
@@ -59,6 +60,7 @@
                 <div class="cal-grid" id="calGrid"></div>
             </div>
         </div>
+        {% endif %}
 
         <div class="chart-card"><h2>💾 Storage usage (%)</h2><div class="chart-box"><canvas id="chDisk"></canvas><div class="empty" id="diskEmpty" hidden>No server reports its disks yet<br><span style="font-size:0.7rem;">(NAS, Glances or noc-agent)</span></div></div></div>
         <div class="chart-card chart-span2"><h2>⚡ Response time by server (ms)</h2><div class="chart-box"><canvas id="chResp"></canvas></div></div>
@@ -71,6 +73,7 @@
                     <div class="net-stat"><div class="net-v" id="st-up" style="color:var(--accent);">—</div><div class="net-l">↑ Upload (Mbps)</div></div>
                     <div class="net-stat"><div class="net-v" id="st-ping" style="color:var(--yellow);">—</div><div class="net-l">⚡ Ping (ms)</div></div>
                 </div>
+                <div class="net-bars" id="netBars"></div>
                 <div class="net-meta">
                     <span>📡 <b id="st-server">—</b></span>
                     <span>🕒 <b id="st-ts">—</b></span>
@@ -82,6 +85,7 @@
     </div>
 </div>
 
+{% if show_calendar %}
 <div class="cal-modal" id="calModal" onclick="if(event.target===this)closeCalModal()">
     <div class="cal-modal-card">
         <div class="cal-modal-head">
@@ -102,6 +106,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 
 <script>
 const SCAN_INTERVAL = {{ scan_interval }};

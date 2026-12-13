@@ -192,6 +192,7 @@ class TestOverview(unittest.TestCase):
         self.assertEqual((point["online"], point["offline"], point["total"]), (2, 1, 4))
         self.assertIn("ts", point)
         self.assertEqual((point["cpu_avg"], point["ram_avg"]), (20, 50))
+        self.assertEqual(point["down"], [["Network", "C"]])          # not D, which is in maintenance
 
     def test_api_overview_payload(self):
         noc_web._record_metrics_snapshot()
@@ -200,7 +201,7 @@ class TestOverview(unittest.TestCase):
             resp = self.client.get("/api/overview")
             self.assertEqual(resp.status_code, 200)
             data = resp.get_json()
-        self.assertEqual(set(data), {"summary", "metrics_history", "nodes", "disks", "problems", "calendar"})
+        self.assertEqual(set(data), {"summary", "metrics_history", "nodes", "hosts", "disks", "problems", "calendar"})
         self.assertEqual(data["summary"]["online"], 2)
         self.assertEqual(data["summary"]["health"], "warn")
         self.assertEqual(len(data["metrics_history"]), 1)
@@ -210,6 +211,7 @@ class TestOverview(unittest.TestCase):
         self.assertTrue(by_name["A"]["online"])
         self.assertFalse(by_name["C"]["online"])
         self.assertTrue(by_name["D"]["in_maintenance"])
+        self.assertEqual(data["hosts"], [{"name": "A", "cpu": 10.0, "ram": 40}, {"name": "B", "cpu": 31.0, "ram": 60}])
 
     def test_overview_page_renders_and_links(self):
         with self.client:
@@ -221,7 +223,10 @@ class TestOverview(unittest.TestCase):
             html = resp.get_data(as_text=True)
             self.assertIn("/static/js/overview.js", html)
             self.assertIn("/static/css/overview.css", html)
-            self.assertIn("chStatus", html)
+            self.assertIn("chGroups", html)
+            self.assertNotIn("calGrid", html)          # the calendar is off unless turned on in App Settings
+            with mock.patch.dict(noc_web._cfg, {"show_calendar": True}):
+                self.assertIn("calGrid", self.client.get("/").get_data(as_text=True))
             # The two pages link to each other
             self.assertIn('href="/console"', html)
             self.assertIn('href="/"', self.client.get("/console").get_data(as_text=True))

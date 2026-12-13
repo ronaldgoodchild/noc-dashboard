@@ -43,7 +43,7 @@ from markupsafe import Markup
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.14.0"
+APP_VERSION = "5.15.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -965,6 +965,9 @@ def _record_metrics_snapshot():
             "cpu_avg": ov["metrics"]["cpu_avg"],
             "ram_avg": ov["metrics"]["ram_avg"],
             "plex":    ov["metrics"]["plex_streams"],
+            "down":    [[n.get("group") or "Ungrouped", n.get("name") or n.get("ip", "")] for n in nodes
+                        if n.get("ip") in node_statuses and not node_statuses[n["ip"]].get("online")
+                        and n["ip"] not in maintenance_ips],
         })
     except Exception:
         pass
@@ -2080,8 +2083,9 @@ def logout():
 @app.route("/")
 @login_required
 def home():
-    """Landing page: the Overview (numbers, graphs, calendar, speed test)."""
-    return render_template("overview.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL)
+    """Landing page: the Overview (numbers, graphs, speed test, optional calendar)."""
+    return render_template("overview.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL,
+                           show_calendar=_cfg.get("show_calendar") is True)
 
 
 @app.route("/console")
@@ -2114,17 +2118,26 @@ def api_overview():
             "online": bool(st.get("online", False)),
             "ms": st.get("ms", 0),
             "in_maintenance": ip in maintenance_ips,
+            "chart_hidden": bool(node.get("chart_hidden")),
         })
+    hosts = []       # CPU and RAM per server, for those that report them
+    for node in nodes:
+        info = service_info.get(node.get("ip", "")) or {}
+        if "error" not in info and isinstance(info.get("cpu_pct"), (int, float)):
+            hosts.append({"name": node.get("name") or node.get("ip", ""), "cpu": info["cpu_pct"],
+                          "ram": info.get("ram_pct")})
 
     return jsonify({
         "summary": {
             **ov,
             "internet": last_speedtest,
+            "internet_history": speedtest_history[-12:],
             "last_scan": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "scan_interval": SCAN_INTERVAL,
         },
         "metrics_history": list(metrics_history),
         "nodes": node_list,
+        "hosts": hosts,
         "disks": _all_disks()[:14],
         "problems": _current_problems(),
         "calendar": calendar_events,
@@ -2237,6 +2250,7 @@ def api_status():
             "notes":       node.get("notes", ""),
             "card_color":  node.get("card_color", ""),
             "favorite":    node.get("favorite", False),
+            "chart_hidden": node.get("chart_hidden", False),
             "rustdesk_id": node.get("rustdesk_id", ""),
         })
 
@@ -3210,6 +3224,7 @@ def api_settings():
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
     cfg.setdefault("rdp_button",    "file")
     cfg.setdefault("disk_alert_pct", 90)
+    cfg.setdefault("show_calendar", False)
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
     return jsonify(cfg)
 

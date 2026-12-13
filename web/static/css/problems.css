@@ -32,3 +32,7 @@
 body.light .mini-card.pb-flash { outline-color:#1e293b; }
 @keyframes pb-in { from { transform:scale(.92); opacity:0; } to { transform:none; opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .pb-popup { animation:none; } }
+/* A long list of names must not push the buttons onto a second line */
+.health-pill { max-width:clamp(160px,24vw,420px); overflow:hidden; }
+.health-pill > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.health-pill .dot, .health-pill-dot { flex-shrink:0; }
