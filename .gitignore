@@ -13,6 +13,7 @@ noc_sms*.json
 noc_status*.json
 noc_speedtest*.json
 noc_cameras*.json
+noc_known_hosts
 noc_agent_settings.json
 noc_events*.log
 backups/

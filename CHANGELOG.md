@@ -10,6 +10,7 @@ Reconstructed from the original development history (March - June 2026).
 - Web console layout: three columns (navigation, servers, activity panel), one wide row per server, and a header **health pill** that names the servers that are down. New About box. The RustDesk button appears only when a RustDesk ID is set, and App Settings can switch the RDP button from an `.rdp` download to an `rdp://` link. Saving App Settings no longer drops settings the dialog does not show.
 - Web speed test: results are kept (last 48, in `noc_speedtest.json`) and shown in a new **Internet** panel with a small trend graph. The official Ookla CLI is used when it is installed, because `speedtest-cli` reads low on fast lines.
 - Web cameras: a 📹 **Cameras** grid with groups, and an editor for link-out, embedded page, HLS and MJPEG cameras. Video starts only when a tile is clicked and stops when it is closed.
+- Web stats: new **Glances** support (tag `glances`). Click a card to open a detail row with system, storage, containers and network; the Info window shows processes too. The collectors now keep the raw numbers, not only the text on the cards. Optional per-share disk usage over SSH.
 
 ## Web 5.13.0 - 2026-12-01
 - Docker: a `Dockerfile` and `docker-compose.yml` (data kept in the `noc-data` volume), with a CI job that builds the image and checks the login page.

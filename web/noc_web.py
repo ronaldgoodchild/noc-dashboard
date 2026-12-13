@@ -7,6 +7,7 @@ Runs on ZimaOS as a Docker container and windows stand a lone with host networki
 
 import os
 import re
+import shlex
 import argparse
 import sys
 import json
@@ -25,6 +26,11 @@ try:
     SPEEDTEST_OK = True
 except ImportError:
     SPEEDTEST_OK = False
+try:
+    import paramiko   # only for the optional share-usage scan
+    PARAMIKO_OK = True
+except ImportError:
+    PARAMIKO_OK = False
 import urllib.parse
 from datetime import datetime
 from collections import deque
@@ -200,6 +206,7 @@ sms_cooldowns = {}
 scan_running = False
 scan_lock = threading.Lock()
 service_stats = {}        # ip_key -> list of {val, lbl} for inline card display
+service_info = {}         # ip_key -> raw numbers from the same collectors (details and averages)
 metrics_history = deque(maxlen=576)   # Overview time-series, one point per scan (576 x 30s = ~4.8h)
 
 
@@ -1398,6 +1405,254 @@ def get_noc_agent_info(node):
         return {"error": str(e)}
 
 
+# ─── Glances (nicolargo/glances REST API v4) ────────────────────────────────
+
+_RAW_DISK_RE = re.compile(r'^(sd[a-z]|hd[a-z]|xvd[a-z]|vd[a-z]|nvme\d+n\d+|mmcblk\d+|PhysicalDrive\d+)$')
+
+def _ip_setting(name):
+    """A {ip: value} table from noc_settings.json, or {} when it is missing or malformed."""
+    table = _cfg.get(name)
+    return table if isinstance(table, dict) else {}
+
+
+# Glances' diskio plugin (where physical disk names come from) reports I/O activity only, never
+# capacity, and a RAID/SHR member disk's own size is not in any API. It never changes, so it can
+# be written down once in noc_settings.json (size in GB, from /sys/block/<dev>/size on the host):
+#   "disk_capacity_gb": {"192.168.1.10": {"sda": 4000.8, "sdb": 4000.8}}
+
+
+def _glances_base_url(node):
+    """Return the base URL for the Glances agent running on this node."""
+    ip = node.get("ip", "")
+    host = ip.split(":")[0] if ":" in ip and not ip.startswith("[") else ip
+    return f"http://{host}:61208"
+
+
+def get_glances_info(node):
+    """Query a Glances agent's combined /api/4/all endpoint and normalize it."""
+    base = _glances_base_url(node)
+    try:
+        req = urllib.request.Request(f"{base}/api/4/all")
+        req.add_header("Accept", "application/json")
+        resp = urllib.request.urlopen(req, timeout=8)
+        d = json.loads(resp.read().decode("utf-8"))
+
+        cpu = d.get("cpu") or {}
+        mem = d.get("mem") or {}
+        load = d.get("load") or {}
+        proccount = d.get("processcount") or {}
+        system = d.get("system") or {}
+
+        # Docker/Glances often bind-mounts the same underlying disk at several
+        # paths (e.g. /DATA, /etc/hostname, /etc/resolv.conf all showing the
+        # same size+used). Dedupe by (size, used) and keep the most readable
+        # mount label — never one of the leaked /etc/* passthrough paths.
+        by_disk = {}
+        for fsx in d.get("fs") or []:
+            mnt = fsx.get("mnt_point", "/")
+            size = fsx.get("size", 0) or 0
+            used = fsx.get("used", 0) or 0
+            if not size:
+                continue
+            key = (size, used)
+            candidate = {
+                "label": mnt,
+                "fstype": fsx.get("fs_type", ""),
+                "used_pct": round(fsx.get("percent", 0) or 0, 1),
+                "used_gb": round(used / (1024 ** 3), 1),
+                "total_gb": round(size / (1024 ** 3), 1),
+                "free_gb": round((size - used) / (1024 ** 3), 1),
+            }
+            existing = by_disk.get(key)
+            is_leaked = mnt.startswith("/etc/")
+            if existing is None or (existing["label"].startswith("/etc/") and not is_leaked) \
+                    or (is_leaked == existing["label"].startswith("/etc/") and len(mnt) < len(existing["label"])):
+                by_disk[key] = candidate
+        volumes = sorted(by_disk.values(), key=lambda v: -v["total_gb"])
+
+        # Synology (and similar) NASes pool all bays into one RAID/SHR volume,
+        # so the "fs" list above only ever shows one logical mount no matter
+        # how many physical drives are installed. The diskio plugin sees the
+        # raw block devices instead — use it to surface real per-drive counts
+        # and activity even though it can't report capacity/health.
+        host_ip = node.get("ip", "").split(":")[0]
+        known_sizes = _ip_setting("disk_capacity_gb").get(host_ip) or {}
+        physical_disks = []
+        for io in d.get("diskio") or []:
+            name = io.get("disk_name", "")
+            if _RAW_DISK_RE.match(name):
+                physical_disks.append({
+                    "name": name,
+                    "size_gb": known_sizes.get(name),
+                    "read_bps": io.get("read_bytes_rate_per_sec", 0) or 0,
+                    "write_bps": io.get("write_bytes_rate_per_sec", 0) or 0,
+                    "read_gb": round((io.get("read_bytes_gauge", 0) or 0) / (1024 ** 3), 2),
+                    "write_gb": round((io.get("write_bytes_gauge", 0) or 0) / (1024 ** 3), 2),
+                })
+        physical_disks.sort(key=lambda x: x["name"])
+
+        net_rx = net_tx = 0.0
+        net_ifaces = []
+        for n in d.get("network") or []:
+            if n.get("interface_name") == "lo":
+                continue
+            rx = n.get("bytes_recv_rate_per_sec", 0) or 0
+            tx = n.get("bytes_sent_rate_per_sec", 0) or 0
+            net_rx += rx
+            net_tx += tx
+            net_ifaces.append({"name": n.get("interface_name", "?"), "rx_bps": rx, "tx_bps": tx})
+
+        containers = []
+        for c in d.get("containers") or []:
+            img = c.get("image")
+            containers.append({
+                "name": c.get("name", "?"),
+                "status": c.get("status", "?"),
+                "cpu_pct": round(c.get("cpu_percent") or 0, 1),
+                "mem_mb": round((c.get("memory_usage") or 0) / (1024 ** 2), 1),
+                "image": img[0] if isinstance(img, list) and img else (img or "?"),
+            })
+
+        top_processes = []
+        for p in (d.get("processlist") or [])[:10]:
+            top_processes.append({
+                "pid": p.get("pid"),
+                "name": p.get("name", "?"),
+                "cpu_pct": round(p.get("cpu_percent", 0) or 0, 1),
+                "mem_pct": round(p.get("memory_percent", 0) or 0, 1),
+                "mem_mb": round((p.get("memory_info", {}) or {}).get("rss", 0) / (1024 ** 2), 1),
+                "user": p.get("username", ""),
+            })
+
+        return {
+            "type": "glances",
+            "cpu_pct": round(cpu.get("total", 0) or 0, 1),
+            "cpu_cores": cpu.get("cpucore"),
+            "ram_pct": round(mem.get("percent", 0) or 0, 1),
+            "ram_used_gb": round(mem.get("used", 0) / (1024 ** 3), 1) if mem.get("used") else None,
+            "ram_total_gb": round(mem.get("total", 0) / (1024 ** 3), 1) if mem.get("total") else None,
+            "uptime_str": d.get("uptime", "?"),
+            "hostname": system.get("hostname", ""),
+            "os_name": system.get("linux_distro") or system.get("os_name", ""),
+            "load_avg": [load.get("min1"), load.get("min5"), load.get("min15")] if load else None,
+            "proc_count": proccount.get("total"),
+            "volumes": volumes,
+            "physical_disks": physical_disks,
+            "net_ifaces": net_ifaces,
+            "net_rx_bps": round(net_rx),
+            "net_tx_bps": round(net_tx),
+            "containers": containers,
+            # Glances reports a container's Docker healthcheck state ("healthy"/
+            # "starting") instead of "running" whenever one is configured, so
+            # count both — otherwise hosts using healthchecks undercount badly.
+            "containers_running": sum(1 for c in containers if c["status"] in ("running", "healthy", "starting")),
+            "top_processes": top_processes,
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+# ─── Share Usage (SSH + du, background-cached) ──────────────────────────────
+# Per-share disk usage isn't available anywhere fast: Glances' diskio plugin
+# has no capacity/usage data at all, and DSM's own API only tracks it live
+# for shares with a quota assigned. A real `du` scan is the only accurate
+# source, but it can take a minute on a small NAS, far too slow to run on
+# every ~30s poll. So this runs on its own long interval in the
+# background and caches the result; the dashboard shows the last scan plus
+# its age rather than blocking on a live one.
+
+# Off by default. Turn it on per host in noc_settings.json with the folder to measure:
+#   "share_scan_hosts": {"192.168.1.10": "/volume1"}
+# It signs in with the user / password of the first share on that server's card.
+SHARE_SCAN_INTERVAL = 1800  # 30 min — usage doesn't change fast enough to need more
+share_usage_cache = {}  # ip -> {"shares": [{"name","gb"}], "updated": iso_str, "error": None}
+
+
+def _parse_du_size_gb(size_str):
+    """Convert a `du -h` size like '629G', '3.9M', '64K' to a GB float."""
+    size_str = size_str.strip()
+    try:
+        if size_str.endswith("T"):
+            return round(float(size_str[:-1]) * 1024, 2)
+        if size_str.endswith("G"):
+            return round(float(size_str[:-1]), 2)
+        if size_str.endswith("M"):
+            return round(float(size_str[:-1]) / 1024, 3)
+        if size_str.endswith("K"):
+            return round(float(size_str[:-1]) / (1024 * 1024), 5)
+        return round(float(size_str) / (1024 ** 3), 5)  # bare bytes, unlikely
+    except ValueError:
+        return 0.0
+
+
+def _scan_shares_for_node(node):
+    """SSH in with this node's stored share credentials and du each top-level
+    shared folder. Runs in its own thread; never touches the main scan loop."""
+    ip = node.get("ip", "").split(":")[0]
+    path = str(_ip_setting("share_scan_hosts").get(ip) or "").rstrip("/")
+    if not path or not PARAMIKO_OK:
+        return
+    shares_cfg = node.get("shares") or []
+    if not shares_cfg or not shares_cfg[0].get("user"):
+        log_event(f"Share scan skipped for {ip}: no share login on its card", "WARN")
+        return
+    user = shares_cfg[0]["user"]
+    passwd = shares_cfg[0].get("pass", "")
+
+    log_event(f"Share scan starting for {ip} ({path}) as {user}", "INFO")
+    client = paramiko.SSHClient()
+    # Trust a host key the first time and remember it; a changed key is refused, so the
+    # password is never sent to a machine that only took over the address.
+    known_hosts = os.path.join(DATA_DIR, "noc_known_hosts")
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        open(known_hosts, "a").close()
+        client.load_host_keys(known_hosts)
+        client.connect(ip, username=user, password=passwd, timeout=15,
+                        look_for_keys=False, allow_agent=False)
+        stdin, stdout, stderr = client.exec_command(
+            f"du -h --max-depth=1 {shlex.quote(path)} 2>/dev/null", timeout=120
+        )
+        out = stdout.read().decode("utf-8", errors="replace")
+        shares = []
+        for line in out.strip().splitlines():
+            parts = line.split("\t")
+            if len(parts) != 2:
+                continue
+            size_str, full_path = parts
+            name = full_path.rstrip("/").rsplit("/", 1)[-1]
+            if not name or name.startswith("@") or full_path.rstrip("/") == path:
+                continue  # skip Synology's hidden system folders and the root itself
+            shares.append({"name": name, "gb": _parse_du_size_gb(size_str)})
+        shares.sort(key=lambda s: -s["gb"])
+        share_usage_cache[ip] = {
+            "shares": shares, "updated": datetime.now().strftime("%Y-%m-%d %H:%M"), "error": None,
+        }
+        log_event(f"Share scan finished for {ip}: {len(shares)} shares found", "INFO")
+    except Exception as e:
+        prev = share_usage_cache.get(ip, {})
+        share_usage_cache[ip] = {
+            "shares": prev.get("shares", []), "updated": prev.get("updated"), "error": str(e),
+        }
+        log_event(f"Share scan FAILED for {ip}: {e}", "ERROR")
+    finally:
+        client.close()
+
+
+def share_scan_loop():
+    """Background thread: rescans every SHARE_SCAN_INTERVAL, one host at a
+    time (sequential: these are slow SSH + du calls)."""
+    if not PARAMIKO_OK:
+        log_event("Share-usage scanner disabled — paramiko not installed", "WARN")
+        return
+    while True:
+        for node in list(nodes):
+            ip = node.get("ip", "").split(":")[0]
+            if ip in _ip_setting("share_scan_hosts"):
+                _scan_shares_for_node(node)
+        time.sleep(SHARE_SCAN_INTERVAL)
+
+
 # ─── Inline Stats Builder ────────────────────────────────────────────────────
 
 def _fmt(n):
@@ -1507,7 +1762,37 @@ def _build_stats_from_info(info):
         if "uptime_str" in info:
             stats.append({"val": info["uptime_str"], "lbl": "UPTIME"})
 
+    elif t == "glances":
+        if "cpu_pct" in info:
+            stats.append({"val": f"{info['cpu_pct']}%", "lbl": "CPU"})
+        if "ram_pct" in info:
+            stats.append({"val": f"{info['ram_pct']}%", "lbl": "MEM"})
+        if info.get("volumes"):
+            worst = min(info["volumes"], key=lambda v: v.get("free_gb", 999))
+            stats.append({"val": f"{worst['free_gb']}GB", "lbl": "FREE"})
+        if info.get("containers"):
+            stats.append({"val": f"{info['containers_running']}/{len(info['containers'])}", "lbl": "CONTAINERS"})
+        elif "uptime_str" in info:
+            stats.append({"val": info["uptime_str"].split(",")[0], "lbl": "UPTIME"})
+
     return stats
+
+
+def _add_synology_storage(node, tags, info):
+    """Glances only sees what is mounted into its own container. On a Synology NAS that is often a
+    single volume, while DSM's Storage API knows every volume and the model, size, temperature and
+    health of each disk, so prefer DSM's storage data when the card is tagged for both."""
+    if "synology" not in tags or not info or "error" in info:
+        return
+    try:
+        syno = get_synology_info(node)
+    except Exception:
+        return
+    if syno and "error" not in syno:
+        if syno.get("volumes"):
+            info["volumes"] = syno["volumes"]
+        if syno.get("disks"):
+            info["synology_disks"] = syno["disks"]
 
 
 def _fetch_node_stats(node):
@@ -1521,28 +1806,33 @@ def _fetch_node_stats(node):
         "lidarr":    get_lidarr_info,
         "sabnzbd":   get_sabnzbd_info,
         "immich":    get_immich_info,
+        "glances":   get_glances_info,
         "noc-agent": get_noc_agent_info,
     }
     for tag, fn in tag_dispatch.items():
         if tag in tags:
             info = fn(node)
+            if tag == "glances":
+                _add_synology_storage(node, tags, info)
             service_stats[ip] = _build_stats_from_info(info)
+            service_info[ip] = info or {}
             return
     # Synology / ZimaOS
     if any(t in tags for t in ("synology", "nas", "zima")):
         info = get_synology_info(node) or get_zimaos_info(node)
         if info:
             service_stats[ip] = _build_stats_from_info(info)
+            service_info[ip] = info
 
 
 def fetch_all_service_stats():
     """Refresh inline stats for all nodes that support it, in parallel."""
-    AGENT_TAGS = {"plex","sonarr","radarr","lidarr","sabnzbd","immich","noc-agent"}
+    AGENT_TAGS = {"plex","sonarr","radarr","lidarr","sabnzbd","immich","glances","noc-agent"}
     threads = []
     for node in list(nodes):
         tags = {t.lower() for t in node.get("tags", [])}
         has_api = bool(node.get("api_key")) or any(
-            t in tags for t in ("synology", "nas", "zima", "noc-agent")
+            t in tags for t in ("synology", "nas", "zima", "glances", "noc-agent")
         )
         if not has_api:
             continue
@@ -1738,6 +2028,12 @@ def api_status():
         ud = uptime_data.get(ip, {"up": 0, "total": 0})
         uptime_pct = round((ud["up"] / ud["total"] * 100), 1) if ud["total"] > 0 else 0
 
+        # Full Glances detail for the expandable row, only for hosts tagged for it
+        node_tags = {t.lower() for t in node.get("tags", [])}
+        glances_info = service_info.get(ip) if "glances" in node_tags else None
+        if glances_info and glances_info.get("type") != "glances":
+            glances_info = None   # offline or erroring agent: show the plain card
+
         result_nodes.append({
             "name": node.get("name", ip),
             "ip": ip,
@@ -1759,6 +2055,8 @@ def api_status():
             "sparkline": hist,
             "uptime_pct": uptime_pct,
             "stats": service_stats.get(ip, []),
+            "glances_info": glances_info,
+            "share_usage": share_usage_cache.get(ip.split(":")[0]),
             "show_sysmon": node.get("show_sysmon", False),
             "notes":       node.get("notes", ""),
             "card_color":  node.get("card_color", ""),
@@ -1865,11 +2163,14 @@ def api_system_info():
         "lidarr":    get_lidarr_info,
         "sabnzbd":   get_sabnzbd_info,
         "immich":    get_immich_info,
+        "glances":   get_glances_info,
         "noc-agent": get_noc_agent_info,
     }
     for tag, fn in tag_dispatch.items():
         if tag in tags:
             info = fn(node)
+            if tag == "glances":
+                _add_synology_storage(node, tags, info)
             if info and "error" not in info:
                 return jsonify(info)
             return jsonify(info)  # return error details too
@@ -2656,6 +2957,9 @@ def main(options=None):
     # Start scanner in background thread
     scanner = threading.Thread(target=scan_loop, daemon=True)
     scanner.start()
+
+    if _ip_setting("share_scan_hosts"):
+        threading.Thread(target=share_scan_loop, daemon=True).start()
 
     app.run(host=options.host, port=options.port, debug=False, threaded=True)
 
