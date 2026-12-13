@@ -32,6 +32,7 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 
 - Real-time ping monitoring (15 s to 10 min), uptime %, latency sparklines
 - **SMS alerts** through carrier email gateways (13+ carriers) - just a Gmail app password, no paid API
+- Email, Discord, Slack and **ntfy** push alerts (web edition)
 - Multi-protocol server cards: SMB, RDP, SSH, FTP/FTPS, Telnet, HTTP/HTTPS, Plex, custom ports
 - Network share browser, saved credentials and one-click drive mapping (desktop)
 - Sub-hosts (VMs, clusters, multi-service boxes) under one card, tags, filters, search

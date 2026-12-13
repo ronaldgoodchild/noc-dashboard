@@ -254,6 +254,9 @@ def load_sms_config():
         # Webhook alerts
         "discord_webhook": "",
         "slack_webhook": "",
+        # ntfy push notifications (ntfy.sh or your own server)
+        "ntfy_url": "https://ntfy.sh",
+        "ntfy_topic": "",
     }
 
 
@@ -435,6 +438,37 @@ def send_webhook_alert(subject, body, online=False):
     threading.Thread(target=_send, daemon=True).start()
 
 
+def send_ntfy_alert(subject, body, online=False):
+    """POST alert to an ntfy topic."""
+    ntfy_url   = (sms_config.get("ntfy_url") or "https://ntfy.sh").strip().rstrip("/")
+    ntfy_topic = (sms_config.get("ntfy_topic") or "").strip()
+    if not ntfy_topic:
+        return
+
+    def _send():
+        try:
+            priority = "default" if online else "high"
+            tags     = "white_check_mark" if online else "rotating_light"
+            url      = f"{ntfy_url}/{urllib.parse.quote(ntfy_topic, safe='')}"
+            safe_title = subject.encode("ascii", errors="replace").decode("ascii")
+            req = urllib.request.Request(
+                url,
+                data=body.encode(),
+                headers={
+                    "Title":    safe_title,
+                    "Priority": priority,
+                    "Tags":     tags,
+                },
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=10)
+            log_event(f"ntfy alert sent: {subject}", "INFO")
+        except Exception as e:
+            log_event(f"ntfy alert error: {e}", "ERROR")
+
+    threading.Thread(target=_send, daemon=True).start()
+
+
 def send_sms_for_ip(ip, name, online=False, ms=0):
     cooldown = sms_config.get("cooldown_minutes", 5) * 60
     now = time.time()
@@ -453,6 +487,7 @@ def send_sms_for_ip(ip, name, online=False, ms=0):
     send_sms_alert(subject, body)
     send_email_alert(subject, body)
     send_webhook_alert(subject, body, online=online)
+    send_ntfy_alert(subject, body, online=online)
     log_event(f"Alert sent: {subject}", "INFO")
 
 
@@ -1834,6 +1869,20 @@ def api_email_test():
     )
     send_email_alert(subject, body)
     return jsonify({"ok": True, "message": "Test email sent"})
+
+
+@app.route("/api/ntfy-test", methods=["POST"])
+@login_required
+def api_ntfy_test():
+    """Send a test notification to the configured ntfy topic."""
+    if not (sms_config.get("ntfy_topic") or "").strip():
+        return jsonify({"ok": False, "error": "No ntfy topic configured — enter a topic name and save first."}), 400
+    send_ntfy_alert(
+        f"NOC Test: {APP_NAME}",
+        f"ntfy notifications are working! Sent at {datetime.now():%Y-%m-%d %I:%M %p}.",
+        online=True,
+    )
+    return jsonify({"ok": True, "message": "Test ntfy notification sent"})
 
 
 @app.route("/api/events")

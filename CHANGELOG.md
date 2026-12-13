@@ -5,6 +5,7 @@ Reconstructed from the original development history (March - June 2026).
 ## [Unreleased]
 - Agents: `noc_agent.py` leaves `/boot`, tiny system partitions and duplicate bind mounts out of the Linux disk list (`hide_boot`, `min_volume_gb`, `dedupe_devices`) and `allow_ips` accepts networks such as `192.168.1.0/24`. `noc_local.py` runs without a desktop (`--headless`, or automatically when there is no display).
 - Web scan: a server whose chosen port is closed is now shown as **down** even if it still answers ping (ping decides only when no port is set). Response times keep one decimal, fast LAN checks use the real ping round trip, and a blocked ping (container without `NET_RAW`) is reported instead of looking like a dead host.
+- Web alerts: **ntfy** push notifications (ntfy.sh or your own server) next to SMS, email, Discord and Slack, with a test button under Setup > Notifications.
 
 ## Web 5.13.0 - 2026-12-01
 - Docker: a `Dockerfile` and `docker-compose.yml` (data kept in the `noc-data` volume), with a CI job that builds the image and checks the login page.

@@ -1387,6 +1387,17 @@ async function showNotifications() {
   <button class="add-recip-btn" onclick="addEmailRow(document.getElementById('email_recip_list'))">+ Add Email Address</button>
 </div>
 
+<!-- ── ntfy ── -->
+<div class="notif-section">
+  <div class="notif-section-title">📲 ntfy Push Notifications</div>
+  <div class="form-row"><label>ntfy Server URL</label>
+    <input id="ntfy_url" placeholder="https://ntfy.sh" value="${escAttr(cfg.ntfy_url||'https://ntfy.sh')}">
+  </div>
+  <div class="form-row"><label>ntfy Topic</label>
+    <input id="ntfy_topic" placeholder="your-topic-name" value="${escAttr(cfg.ntfy_topic||'')}">
+  </div>
+</div>
+
 <!-- ── Webhooks ── -->
 <div class="notif-section">
   <div class="notif-section-title">🔗 Webhook Alerts</div>
@@ -1417,6 +1428,7 @@ async function showNotifications() {
 
     openModal('🔔 Notifications', html, [
         { text: '💾 Save',        class: 'btn-success', onclick: saveNotifications },
+        { text: '📲 Test ntfy',   class: 'btn-primary',  onclick: sendTestNtfy },
         { text: '📱 Test SMS',    class: 'btn-primary',  onclick: sendTestSms },
         { text: '✉️ Test Email',  class: 'btn-primary',  onclick: sendTestEmail },
     ]);
@@ -1444,6 +1456,8 @@ async function saveNotifications() {
         recipients:       _getSmsRecipients(),
         email_enabled:    document.getElementById('email_enabled').checked,
         email_recipients: _getEmailRecipients(),
+        ntfy_url:         document.getElementById('ntfy_url').value.trim() || 'https://ntfy.sh',
+        ntfy_topic:       document.getElementById('ntfy_topic').value.trim(),
         discord_webhook:  document.getElementById('discord_webhook').value.trim(),
         slack_webhook:    document.getElementById('slack_webhook').value.trim(),
     };
@@ -1453,6 +1467,15 @@ async function saveNotifications() {
         toast('💾 Notification settings saved!', 'success');
     } catch (err) {
         toast('❌ Save failed: ' + err.message, 'error');
+    }
+}
+
+async function sendTestNtfy() {
+    try {
+        await api('/api/ntfy-test', { method: 'POST' });
+        toast('📲 Test ntfy sent! Check your phone.', 'success');
+    } catch (err) {
+        toast('❌ ntfy test failed: ' + err.message, 'error');
     }
 }
 
