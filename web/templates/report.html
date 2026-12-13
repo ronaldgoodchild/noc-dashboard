@@ -1,0 +1,57 @@
+{% from "_report_macros.html" import meter, uptime %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NOC Master Report — {{ timestamp }}</title>
+{% include "_report_style.html" %}
+</head>
+<body>
+<h1>📋 NOC Master Report</h1>
+<div class="subtitle">Generated {{ timestamp }} &nbsp;|&nbsp; {{ app_name }}</div>
+<div class="no-print">
+    <a href="/console" class="btn">🖥️ Back to Console</a>
+    <button class="btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+</div>
+
+{% if offline %}
+<div class="alert"><h3>⚠️ {{ offline|length }} server{{ '' if offline|length == 1 else 's' }} offline</h3>
+<ul>{% for r in offline %}<li>{{ r.name }} ({{ r.ip }})</li>{% endfor %}</ul></div>
+{% endif %}
+
+<div class="cards">
+    <div class="card"><b style="color:#3b82f6">{{ rows|length }}</b><span>Total servers</span></div>
+    <div class="card"><b class="good">{{ counts.ONLINE }}</b><span>Online</span></div>
+    <div class="card"><b class="bad">{{ counts.OFFLINE }}</b><span>Offline</span></div>
+    <div class="card"><b class="maint">{{ counts.MAINTENANCE }}</b><span>Maintenance</span></div>
+    <div class="card"><b class="good">{{ health }}%</b><span>Health</span></div>
+</div>
+
+<table>
+<thead><tr><th>Server</th><th>Status</th><th>Latency</th><th>Uptime</th><th>Ping history</th><th>CPU</th><th>RAM</th><th>Disk</th><th>Last check</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr>
+    <td><b><a href="/report/{{ r.ip|urlencode }}">{{ r.name }}</a></b>
+        <div class="dim small">{{ r.ip }}</div>
+        {% if r.info.os_name %}<div class="dim small">{{ r.info.os_name }}</div>{% endif %}
+        <div>{% for t in r.tags %}<span class="tag">{{ t }}</span> {% endfor %}</div></td>
+    <td class="{{ r.css }}"><b>{{ r.status }}</b></td>
+    <td>{% if r.ms is none %}—{% else %}{{ r.ms }} ms{% endif %}
+        <div class="dim small">{% if r.avg_ms is not none %}avg {{ r.avg_ms }} ms{% endif %}</div></td>
+    <td>{{ uptime(r.uptime_pct) }}</td>
+    <td>{{ r.sparkline }}</td>
+    <td>{{ meter(r.cpu) }}</td>
+    <td>{{ meter(r.ram) }}
+        {% if r.ram_text %}<div class="dim small">{{ r.ram_text }}</div>{% endif %}</td>
+    <td>{% for v in r.volumes[:4] %}<div class="small"><span class="dim">{{ v.label }}</span>{% if v.free_text %} <span class="dim">({{ v.free_text }})</span>{% endif %}
+        {{ meter(v.used_pct, 75) }}</div>{% else %}<span class="dim">—</span>{% endfor %}</td>
+    <td class="dim small">{{ r.last_check }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<div class="branding">REGTeches NOC Web Dashboard v{{ app_version }} — Ronald Goodchild</div>
+</body>
+</html>

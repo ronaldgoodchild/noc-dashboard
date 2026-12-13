@@ -171,6 +171,13 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator(".modal-body")).to_contain_text("Version ")
         self.assertEqual(self.js_errors, [])
 
+    def test_report_button_opens_the_server_report(self):
+        self._open_console()
+        card = self.page.locator('.mini-card[data-ip="127.0.0.1"]')
+        with self.context.expect_page() as popup:
+            card.get_by_role("link", name="Report").click()
+        expect(popup.value.locator("h1")).to_contain_text("Loopback Box")
+
     def test_add_a_camera_and_open_it(self):
         self._open_console()
         self.page.get_by_role("button", name="Cameras").click()

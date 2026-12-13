@@ -1,0 +1,76 @@
+{% from "_report_macros.html" import meter, uptime %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Report — {{ r.name }}</title>
+{% include "_report_style.html" %}
+</head>
+<body class="narrow">
+<div class="no-print">
+    <a href="/console" class="btn">🖥️ Console</a>
+    <a href="/report" class="btn">← Master Report</a>
+    <button class="btn" onclick="window.print()">🖨️ Print / PDF</button>
+    <button class="btn" onclick="location.reload()">🔄 Refresh</button>
+    {% if manage_url %}<a href="{{ manage_url }}" target="_blank" rel="noopener" class="btn">🔗 Manage</a>{% endif %}
+</div>
+
+<h1>📋 {{ r.name }}</h1>
+<div class="subtitle">Report generated {{ timestamp }}</div>
+<p><span class="badge {{ r.css }}">{{ r.status }}</span>
+   <span class="dim small">&nbsp;Last checked: {{ r.last_check }}{% if r.ms is not none %} | {{ r.ms }} ms{% endif %}</span></p>
+<p style="margin-top:.4rem">{% for t in r.tags %}<span class="tag">{{ t }}</span> {% endfor %}</p>
+
+<h2>Network identity</h2>
+<div class="section">
+    <div class="row"><span class="lbl">IP / Host</span>{{ r.ip }}</div>
+    {% for label, value in (("OS", r.info.os_name), ("Model", r.info.model), ("Last boot", r.info.last_boot), ("Up for", r.info.uptime_str)) if value %}
+    <div class="row"><span class="lbl">{{ label }}</span>{{ value }}</div>
+    {% endfor %}
+    {% for c in connections %}<div class="row"><span class="lbl">{{ c.icon }} {{ c.type }}</span>port {{ c.port }}</div>{% endfor %}
+</div>
+
+<h2>Uptime &amp; latency</h2>
+<div class="section">
+    <div class="row"><span class="lbl">Uptime</span><b>{{ uptime(r.uptime_pct) }}</b> <span class="dim small">({{ r.checks_up }} of {{ r.checks }} checks since the NOC started)</span></div>
+    <div class="row"><span class="lbl">Avg ping</span>{% if r.avg_ms is none %}—{% else %}{{ r.avg_ms }} ms{% endif %}</div>
+    <div class="row"><span class="lbl">Min / max</span>{% if r.min_ms is none %}—{% else %}{{ r.min_ms }} ms / {{ r.max_ms }} ms{% endif %}</div>
+</div>
+
+<h2>Ping history</h2>
+<div class="section">
+    {% if r.history %}<div class="blocks">{% for v in r.history %}<i class="{{ 'good' if v >= 0 else 'bad' }}" style="width:{{ block_width }}px" title="{{ v ~ ' ms' if v >= 0 else 'offline' }}"></i>{% endfor %}</div>
+    <div class="dim small" style="margin-top:4px">← oldest &nbsp; newest →</div>
+    {% else %}<span class="dim small">No history yet: it fills up as scans run.</span>{% endif %}
+</div>
+
+<h2>System resources</h2>
+<div class="section">
+    <div class="row"><span class="lbl">CPU</span><div style="flex:1">{{ meter(r.cpu) }}</div></div>
+    <div class="row"><span class="lbl">RAM</span><div style="flex:1">{{ meter(r.ram) }}{% if r.ram_text %}<span class="dim small">{{ r.ram_text }}</span>{% endif %}</div></div>
+</div>
+
+<h2>Storage volumes</h2>
+<div class="section">
+    {% for v in r.volumes %}<div class="row"><span class="lbl">{{ v.label }}</span><div style="flex:1">{{ meter(v.used_pct, 75) }}<span class="dim small">{{ v.free_text }}</span></div></div>
+    {% else %}<span class="dim small">No volume data available.</span>{% endfor %}
+</div>
+
+<h2>Physical disks</h2>
+<div class="section">
+    {% for d in disks %}<div class="row">{{ d.name }}{% if d.model %} — {{ d.model }}{% endif %}{% if d.size_gb %} ({{ d.size_gb }} GB){% endif %}
+        {% if d.status %}<span class="{{ 'good' if d.status|lower == 'normal' else 'warn' }}">{{ d.status }}</span>{% endif %}
+        {% if d.temp and d.temp != 'N/A' %}🌡️ {{ d.temp }}°C{% endif %}</div>
+    {% else %}<span class="dim small">No physical disk data available.</span>{% endfor %}
+</div>
+
+{% if hosts %}
+<h2>Additional hosts</h2>
+<div class="section">
+    {% for h in hosts %}<div class="row"><span class="{{ 'good' if h.online else ('bad' if h.online is false else 'unknown') }}">●</span>{{ h.label }} <span class="dim small">({{ h.address }})</span></div>{% endfor %}
+</div>
+{% endif %}
+<div class="branding">REGTeches NOC Web Dashboard v{{ app_version }} — Ronald Goodchild</div>
+</body>
+</html>

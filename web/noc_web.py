@@ -38,7 +38,8 @@ from email.mime.text import MIMEText
 from functools import wraps
 
 from flask import (Flask, render_template, request, jsonify, session,
-                   redirect, url_for, flash)
+                   redirect, url_for, flash, abort)
+from markupsafe import Markup
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
@@ -2417,6 +2418,137 @@ def api_nodes():
 @login_required
 def api_config_export():
     return jsonify({"version": 2, "saved": datetime.now().isoformat(), "nodes": nodes})
+
+
+# ─── Reports ─────────────────────────────────────────────────────────────────
+
+def _report_sparkline(hist, width=120, height=30):
+    """Inline SVG sparkline from a list of ms values (-1 = offline). Numbers only, so it is safe HTML."""
+    if len(hist) < 2:
+        return Markup('<span class="dim small">no data</span>')
+    valid = [v for v in hist if v >= 0]
+    if not valid:
+        return Markup('<span class="bad small">all offline</span>')
+    max_v = max(valid)
+    min_v = min(valid)
+    pad = 3
+    usable_h = height - pad * 2
+    usable_w = width - pad * 2
+    step = usable_w / max(len(hist) - 1, 1)
+
+    def _y(v):
+        if max_v == min_v:
+            return pad + usable_h // 2
+        return int(pad + usable_h - ((v - min_v) / (max_v - min_v)) * usable_h)
+
+    points = []
+    for i, v in enumerate(hist):
+        x = int(pad + i * step)
+        y = _y(v) if v >= 0 else height - pad
+        points.append((x, y))
+
+    poly = " ".join(f"{x},{y}" for x, y in points)
+    fill_pts = (f"{pad},{height - pad} " +
+                " ".join(f"{x},{y}" for x, y in points) +
+                f" {int(pad + (len(hist)-1)*step)},{height - pad}")
+    last_color = "#22c55e" if hist[-1] >= 0 else "#ef4444"
+
+    return Markup(f'<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">'
+            f'<rect width="{width}" height="{height}" fill="#0f172a" rx="3"/>'
+            f'<polygon points="{fill_pts}" fill="#1e3a5f" opacity="0.5"/>'
+            f'<polyline points="{poly}" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linejoin="round"/>'
+            f'<circle cx="{points[-1][0]}" cy="{points[-1][1]}" r="2.5" fill="{last_color}"/>'
+            f'</svg>')
+
+
+def _report_volume(v):
+    """One disk volume for a report. Collectors do not all fill in every field."""
+    free, total = v.get("free_gb"), v.get("total_gb")
+    has_size = isinstance(free, (int, float)) and isinstance(total, (int, float))
+    return {
+        "label": v.get("label") or v.get("path") or "?",
+        "used_pct": v["used_pct"] if isinstance(v.get("used_pct"), (int, float)) else None,
+        "free_text": f"{free:.0f} of {total:.0f} GB free" if has_size else "",
+    }
+
+
+def _report_data(node):
+    """Everything the reports show about one server, from the data already in memory."""
+    ip = node.get("ip", "")
+    # Agents on a card without a port, and cards written as ip:port, are keyed differently
+    keys = (ip, ip.split(":")[0])
+    look = lambda table: next((table[k] for k in keys if table.get(k)), {})   # noqa: E731
+    status, uptime, info = look(node_statuses), look(uptime_data), look(service_info)
+    history = list(look(ping_history) or [])
+    valid = [v for v in history if v >= 0]
+    online = status.get("online")
+    if ip in maintenance_ips:
+        label, css = "MAINTENANCE", "maint"
+    elif online is None:
+        label, css = "UNKNOWN", "unknown"
+    else:
+        label, css = ("ONLINE", "good") if online else ("OFFLINE", "bad")
+    number = lambda v: v if isinstance(v, (int, float)) else None   # noqa: E731
+    used, total = number(info.get("ram_used_gb")), number(info.get("ram_total_gb"))
+    return {
+        "name": node.get("name") or ip, "ip": ip, "tags": node.get("tags") or [],
+        "status": label, "css": css,
+        "ms": status.get("ms") if online else None,
+        "last_check": status.get("last_check", "never"),
+        "checks": uptime.get("total", 0), "checks_up": uptime.get("up", 0),
+        "uptime_pct": round(uptime["up"] / uptime["total"] * 100, 1) if uptime.get("total") else None,
+        "history": history, "sparkline": _report_sparkline(history),
+        "avg_ms": round(sum(valid) / len(valid), 1) if valid else None,
+        "min_ms": min(valid) if valid else None, "max_ms": max(valid) if valid else None,
+        "info": info, "cpu": number(info.get("cpu_pct")), "ram": number(info.get("ram_pct")),
+        "ram_text": f"{used:.1f} / {total:.1f} GB" if used is not None and total is not None else "",
+        "volumes": [_report_volume(v) for v in info.get("volumes") or [] if isinstance(v, dict)],
+    }
+
+
+@app.route("/report")
+@login_required
+def master_report():
+    """Printable report of every server, offline ones first."""
+    rows = [_report_data(node) for node in nodes if node.get("ip")]
+    order = {"OFFLINE": 0, "ONLINE": 1, "MAINTENANCE": 2, "UNKNOWN": 3}
+    rows.sort(key=lambda r: order[r["status"]])
+    counts = {status: sum(r["status"] == status for r in rows) for status in order}
+    return render_template(
+        "report.html", rows=rows, counts=counts, app_name=APP_NAME, app_version=APP_VERSION,
+        offline=[r for r in rows if r["status"] == "OFFLINE"],
+        health=round(counts["ONLINE"] / len(rows) * 100) if rows else 0,
+        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+
+@app.route("/report/<path:ip>")
+@login_required
+def server_report(ip):
+    """Printable report of one server."""
+    node = next((n for n in nodes if n.get("ip") == ip), None)
+    if not node:
+        abort(404)
+    data = _report_data(node)
+    hosts = []
+    for h in node.get("hosts") or []:
+        address, port = h.get("ip", ""), h.get("port")
+        if not port and h.get("protocol"):
+            port = {"http": 80, "https": 443}.get(h["protocol"].lower(), 80)
+        key = f"{address}:{port}" if port else address      # same key do_scan() uses
+        hosts.append({"label": h.get("label") or address, "address": key,
+                      "online": node_statuses.get(key, {}).get("online")})
+    manage_url = node.get("manage_url") or ""
+    if not manage_url.lower().startswith(("http://", "https://")):
+        manage_url = ""
+    return render_template(
+        "server_report.html", r=data, hosts=hosts, manage_url=manage_url, app_version=APP_VERSION,
+        connections=[{"type": c.get("type", "?"), "port": c.get("port", "?"),
+                      "icon": CONNECTION_TYPES.get(c.get("type"), {}).get("icon", "🔌")}
+                     for c in _get_connections(node)],
+        disks=data["info"].get("disks") or data["info"].get("synology_disks")
+        or data["info"].get("physical_disks") or [],
+        block_width=max(4, min(12, 600 // max(len(data["history"]), 1))),
+        timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
 
 @app.route("/api/config/import", methods=["POST"])
