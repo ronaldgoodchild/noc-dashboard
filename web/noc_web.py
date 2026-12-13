@@ -2084,6 +2084,91 @@ def api_ping():
     })
 
 
+_HOST_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._:%-]*")
+
+
+def _tool_host():
+    """Host from the request body, without a port. None when it is missing or not a plain
+    host name / IP (so it can never be read as a command-line option)."""
+    data = request.get_json(silent=True) or {}
+    host = str(data.get("host", "")).strip()
+    if host.count(":") == 1:
+        host = host.split(":")[0]
+    return host if _HOST_RE.fullmatch(host) else None
+
+
+@app.route("/api/traceroute", methods=["POST"])
+@login_required
+def api_traceroute():
+    host = _tool_host()
+    if not host:
+        return jsonify({"error": "No valid host specified"}), 400
+    try:
+        if platform.system() == "Windows":
+            cmd = ["tracert", "-d", "-w", "1000", "-h", "20", host]
+        else:
+            cmd = ["traceroute", "-n", "-m", "20", "-w", "2", host]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        output = r.stdout or r.stderr or "No output"
+    except FileNotFoundError:
+        output = "traceroute/tracert is not installed on the NOC server (Debian/Ubuntu: apt install traceroute)."
+    except subprocess.TimeoutExpired:
+        output = "Traceroute timed out after 60 seconds."
+    except Exception as e:
+        output = f"Error: {e}"
+    return jsonify({"host": host, "output": output})
+
+
+@app.route("/api/nslookup", methods=["POST"])
+@login_required
+def api_nslookup():
+    host = _tool_host()
+    if not host:
+        return jsonify({"error": "No valid host specified"}), 400
+
+    # Try system nslookup first; fall back to Python socket (works in Docker)
+    output = None
+    try:
+        cmd = ["nslookup", host]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        if r.returncode == 0 or r.stdout.strip():
+            output = r.stdout or r.stderr
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    if not output:
+        # Pure-Python DNS resolution — always available
+        lines = [f"DNS lookup for: {host}", "=" * 40]
+        try:
+            # Forward lookup — hostname → addresses
+            infos = socket.getaddrinfo(host, None)
+            addrs = sorted({i[4][0] for i in infos})
+            lines.append(f"Addresses ({len(addrs)} found):")
+            for a in addrs:
+                lines.append(f"  {a}")
+        except socket.gaierror as e:
+            lines.append(f"Forward lookup failed: {e}")
+
+        try:
+            # Reverse lookup — IP → hostname
+            fqdn = socket.getfqdn(host)
+            hostname = socket.gethostbyaddr(host)[0]
+            lines.append("\nReverse lookup:")
+            lines.append(f"  Hostname : {hostname}")
+            lines.append(f"  FQDN     : {fqdn}")
+        except (socket.herror, socket.gaierror, OSError):
+            pass
+
+        try:
+            lines.append(f"\nServer hostname (this NOC host): {socket.gethostname()}")
+        except Exception:
+            pass
+
+        output = "\n".join(lines)
+
+    return jsonify({"host": host, "output": output})
+
+
 # ─── Bulk Maintenance ─────────────────────────────────────────────────────────
 
 @app.route("/api/bulk-maintenance", methods=["POST"])
