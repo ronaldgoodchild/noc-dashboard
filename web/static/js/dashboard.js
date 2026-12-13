@@ -1855,6 +1855,7 @@ function showAbout() {
         '🖥️  RDP file generation & RustDesk integration',
         '🚀  Internet speed test with history',
         '💾  Auto zip backups & restore',
+        '📹  Camera grid (link out, embedded page, HLS or MJPEG)',
         '📦  JSON config import / export',
         '🏷️  Tags, groups, search & filter',
         '⭐  Favorites / starred servers',
@@ -1921,4 +1922,184 @@ async function showBackupRestore() {
         <div id="backupList" style="max-height:320px;overflow-y:auto;"></div>`;
     openModal('💾 Backup &amp; Restore', html, []);
     loadBackupList();
+}
+
+// ─── Cameras ───────────────────────────────────────────────────────────────
+// Battery-safe: the grid never streams. Tiles are static (icon, or a one-time
+// snapshot if you opt in). A live feed is only opened on click, and is fully
+// torn down when you close the player or go back to the grid — so cameras are
+// only "awake" while you're actually watching.
+let camerasState = [];
+let _camHls = null;
+
+function camTeardown() {
+    // Stop any HLS pull; iframe/video players are destroyed when the modal DOM is cleared.
+    if (_camHls) { try { _camHls.destroy(); } catch (e) {} _camHls = null; }
+}
+
+// Wide modal variant (mirrors openModal but uses .modal-wide for the grid)
+function openWideModal(title, bodyHtml, buttons = []) {
+    const container = document.getElementById('modalContainer');
+    container.innerHTML = `<div class="modal-overlay" id="modalOverlay">
+        <div class="modal modal-wide">
+            <div class="modal-header"><h2>${title}</h2><button class="modal-close" id="modalCloseX">&times;</button></div>
+            <div class="modal-body">${bodyHtml}</div>
+            <div class="modal-footer" id="modalFooter"></div>
+        </div>
+    </div>`;
+    // Tear down any live camera feed whenever this modal is dismissed.
+    const closeCam = () => { camTeardown(); closeModal(); };
+    document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target === e.currentTarget) closeCam(); });
+    document.getElementById('modalCloseX').addEventListener('click', closeCam);
+    const footer = document.getElementById('modalFooter');
+    buttons.forEach(b => {
+        const btn = document.createElement('button');
+        btn.className = `btn ${b.class || 'btn-primary'}`;
+        btn.textContent = b.text;
+        btn.addEventListener('click', b.onclick || closeModal);
+        footer.appendChild(btn);
+    });
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'btn btn-outline';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', closeCam);
+    footer.appendChild(closeBtn);
+}
+
+function camTileHtml(c) {
+    // Snapshot (if set) is loaded ONCE as a static thumbnail — no auto-refresh,
+    // so the grid never keeps a battery camera awake. Leave snapshot blank for a
+    // plain icon tile and zero camera contact until you click.
+    const thumb = c.snapshot
+        ? `<img class="cam-thumb" src="${escAttr(c.snapshot)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="cam-noimg" style="display:none;">📹</div>`
+        : `<div class="cam-noimg">📹</div>`;
+    const isLink = c.type === 'link';
+    const overlay = isLink ? '↗' : '▶';
+    const tip = isLink ? 'Click to open in a new tab' : 'Click to view live';
+    return `<div class="cam-tile" onclick="playCamera('${c.id}')" title="${tip}">
+        ${thumb}
+        <div class="cam-play">${overlay}</div>
+        <div class="cam-caption">📹 ${escHtml(c.name)}</div>
+    </div>`;
+}
+
+async function showCameras() {
+    camTeardown();
+    let cams = [];
+    try { const d = await api('/api/cameras'); cams = d.cameras || []; }
+    catch (e) { toast('Could not load cameras: ' + e.message, 'error'); }
+    camerasState = cams;
+    let body;
+    if (!cams.length) {
+        body = `<div class="cam-empty">
+            <div style="font-size:2.6rem;margin-bottom:0.5rem;">📹</div>
+            <div style="font-size:1rem;color:var(--text);margin-bottom:0.4rem;">No cameras yet</div>
+            <div style="max-width:560px;margin:0 auto 0.8rem;line-height:1.5;">Add your cameras via <strong>Manage cameras</strong>. Use type <em>Link out</em> with your Google Home cameras URL to open the live view in a new tab on click, or an embeddable stream URL (go2rtc / HLS / MJPEG) to play inside this page.</div>
+        </div>`;
+    } else {
+        const groups = {};
+        cams.forEach(c => { const g = c.group || 'Cameras'; (groups[g] = groups[g] || []).push(c); });
+        body = Object.keys(groups).map(g => `
+            <div style="font-size:0.78rem;color:var(--text-dim);font-weight:600;margin:0.5rem 0 0.5rem;text-transform:uppercase;letter-spacing:0.04em;">${escHtml(g)}</div>
+            <div class="cam-grid">${groups[g].map(camTileHtml).join('')}</div>`).join('');
+    }
+    openWideModal('📹 Cameras', body, [
+        { text: '⚙️ Manage cameras', class: 'btn-outline', onclick: showManageCameras },
+    ]);
+}
+
+function playCamera(id) {
+    camTeardown();   // stop any previous feed before opening this one
+    const c = camerasState.find(x => x.id === id);
+    if (!c) { toast('Camera not found', 'error'); return; }
+    const url = c.url || '';
+    // Link-out cameras just open their URL (e.g. Google Home) in a new tab — no embed.
+    if (c.type === 'link') {
+        if (url) window.open(url, '_blank');
+        else toast('No link set for this camera — add one in Manage cameras', 'error');
+        return;
+    }
+    let player;
+    if (!url) {
+        player = `<div class="cam-empty">No stream URL set for this camera.<br>Use “Manage cameras” to add the stream URL from Scrypted / go2rtc.</div>`;
+    } else if (c.type === 'image') {
+        player = `<img src="${escAttr(url)}" alt="${escAttr(c.name)}">`;
+    } else if (c.type === 'hls') {
+        player = `<video id="camVideo" controls autoplay muted playsinline></video>`;
+    } else {
+        player = `<iframe src="${escAttr(url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    }
+    openWideModal('📹 ' + escHtml(c.name), `<div class="cam-player-wrap">${player}</div>
+        ${c.notes ? `<div style="margin-top:0.6rem;font-size:0.82rem;color:var(--text-dim);">${escHtml(c.notes)}</div>` : ''}`,
+        [
+            { text: '← All cameras', class: 'btn-outline', onclick: showCameras },
+            { text: '⇱ Open in new tab', class: 'btn-outline', onclick: () => { if (url) window.open(url, '_blank'); } },
+        ]);
+    if (c.type === 'hls' && url) initHlsPlayer(url);
+}
+
+function initHlsPlayer(url) {
+    const v = document.getElementById('camVideo');
+    if (!v) return;
+    if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; return; }   // native (Safari)
+    const start = () => { try { camTeardown(); _camHls = new Hls(); _camHls.loadSource(url); _camHls.attachMedia(v); } catch (e) {} };
+    if (window.Hls) { start(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js';   // pinned version + integrity hash
+    s.integrity = 'sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2';
+    s.crossOrigin = 'anonymous';
+    s.onload = start;
+    s.onerror = () => toast('Could not load HLS player (no internet?). Use the Embed page type instead.', 'error');
+    document.head.appendChild(s);
+}
+
+// ── Manage cameras (add / edit / delete) ──
+function camRowHtml(c) {
+    c = c || {};
+    const t = c.type || 'link';
+    const opt = (v, l) => `<option value="${v}"${t === v ? ' selected' : ''}>${l}</option>`;
+    return `<tr data-camrow>
+        <td><input data-f="name" value="${escAttr(c.name || '')}" placeholder="Front Door"></td>
+        <td><input data-f="group" value="${escAttr(c.group || 'Cameras')}" placeholder="Cameras"></td>
+        <td><select data-f="type">${opt('link', 'Link out (new tab)')}${opt('iframe', 'Embed page')}${opt('hls', 'HLS (.m3u8)')}${opt('image', 'MJPEG / snapshot')}</select></td>
+        <td><input data-f="url" value="${escAttr(c.url || '')}" placeholder="https://home.google.com/.../cameras/grid"></td>
+        <td><input data-f="snapshot" value="${escAttr(c.snapshot || '')}" placeholder="(optional) snapshot jpg URL"></td>
+        <td><input data-f="notes" value="${escAttr(c.notes || '')}" placeholder=""></td>
+        <td><input type="hidden" data-f="id" value="${escAttr(c.id || '')}"><button class="btn btn-sm btn-danger" onclick="this.closest('tr').remove()">✕</button></td>
+    </tr>`;
+}
+window._camRowHtml = () => camRowHtml({});
+
+function showManageCameras() {
+    const rows = (camerasState && camerasState.length ? camerasState : []).map(camRowHtml).join('');
+    const body = `
+        <div style="overflow-x:auto;">
+        <table class="cam-row-tbl"><thead><tr>
+            <th>Name</th><th>Group</th><th>Type</th><th>Stream URL</th><th>Snapshot URL</th><th>Notes</th><th></th>
+        </tr></thead><tbody id="camRows">${rows}</tbody></table>
+        </div>
+        <button class="btn btn-sm btn-outline" style="margin-top:0.7rem;" onclick="document.getElementById('camRows').insertAdjacentHTML('beforeend', window._camRowHtml())">➕ Add camera</button>
+        <div style="margin-top:0.8rem;font-size:0.78rem;color:var(--text-dim);line-height:1.5;">
+            <strong>Type guide:</strong> <em>Link out</em> opens the URL in a new tab on click — use your <strong>Google Home cameras URL</strong> (<code>home.google.com/…/cameras/grid</code>) so a tile opens the live view in Google Home. <em>Embed page</em> plays a go2rtc <code>stream.html?src=NAME</code> URL inside this page; <em>HLS</em> takes an <code>.m3u8</code> link; <em>MJPEG / snapshot</em> takes a still/MJPEG image URL.<br>
+            🔋 <strong>Battery cams:</strong> the grid never streams — video only starts when you click a tile, and stops when you close it. <strong>Leave Snapshot URL blank</strong> for battery cameras: a snapshot briefly wakes the camera each time the grid opens. (Snapshot thumbnails are best for wired/plugged-in cameras.)
+        </div>`;
+    openWideModal('⚙️ Manage Cameras', body, [
+        { text: '💾 Save', class: 'btn-primary', onclick: camSaveAll },
+        { text: '← Back', class: 'btn-outline', onclick: showCameras },
+    ]);
+}
+
+async function camSaveAll() {
+    const rows = [...document.querySelectorAll('#camRows tr[data-camrow]')];
+    const cams = rows.map(r => {
+        const o = {};
+        r.querySelectorAll('[data-f]').forEach(el => { o[el.getAttribute('data-f')] = el.value.trim(); });
+        return o;
+    }).filter(c => c.name);
+    try {
+        const d = await api('/api/cameras', { method: 'POST', body: JSON.stringify({ cameras: cams }) });
+        camerasState = d.cameras || cams;
+        toast('Cameras saved', 'success');
+        showCameras();
+    } catch (e) { toast('Save failed: ' + e.message, 'error'); }
 }

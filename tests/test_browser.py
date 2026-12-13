@@ -167,6 +167,24 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator(".modal-body")).to_contain_text("Version ")
         self.assertEqual(self.js_errors, [])
 
+    def test_add_a_camera_and_open_it(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.get_by_role("button", name="Cameras").click()
+        expect(self.page.locator(".modal-body")).to_contain_text("No cameras yet")
+        self.page.get_by_role("button", name="Manage cameras").click()
+        self.page.get_by_role("button", name="Add camera").click()
+        self.page.fill('[data-f="name"]', "Porch")
+        self.page.select_option('[data-f="type"]', "iframe")
+        self.page.fill('[data-f="url"]', self.base + "/login")
+        self.page.get_by_role("button", name="Save").click()
+        tile = self.page.locator(".cam-tile")
+        expect(tile).to_contain_text("Porch")
+        expect(self.page.locator(".cam-player-wrap")).to_have_count(0)   # nothing streams in the grid
+        tile.click()
+        expect(self.page.locator(".cam-player-wrap iframe")).to_have_attribute("src", self.base + "/login")
+        self.assertEqual(self.js_errors, [])
+
     def test_overview_page_kpis_and_charts(self):
         self._login()
         self.page.wait_for_url(self.base + "/")

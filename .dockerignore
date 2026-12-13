@@ -7,6 +7,7 @@ web/noc_servers.json
 web/noc_sms.json
 web/noc_status.json
 web/noc_speedtest.json
+web/noc_cameras.json
 web/noc_events.log
 desktop
 docs
