@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>REGTeches NOC Dashboard</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',system-ui,sans-serif; background:#0a0f1a; color:#e2e8f0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:1.5rem; }
+main { width:100%; max-width:900px; }
+header { text-align:center; margin-bottom:1.75rem; }
+header span { font-size:3rem; }
+h1 { font-size:1.5rem; color:#3b82f6; letter-spacing:2px; margin:.4rem 0; }
+p, small { color:#94a3b8; line-height:1.5; }
+p { font-size:.9rem; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:1.25rem; }
+section { background:#0f172a; border:1px solid #1e293b; border-radius:16px; padding:1.75rem; display:flex; flex-direction:column; gap:.9rem; }
+h2 { font-size:1.1rem; }
+input { width:100%; padding:.75rem 1rem; background:#1e293b; border:1px solid #334155; border-radius:8px; color:#e2e8f0; font-size:.95rem; }
+input:focus, button:focus-visible { outline:2px solid #3b82f6; outline-offset:1px; }
+button { padding:.8rem; border:0; border-radius:8px; color:#fff; font-size:.95rem; font-weight:600; cursor:pointer; background:linear-gradient(135deg,#3b82f6,#1d4ed8); margin-top:auto; }
+button.plain { background:#1e293b; border:1px solid #334155; font-weight:400; font-size:.85rem; padding:.55rem; margin:0; }
+button:disabled { opacity:.5; cursor:wait; }
+label { display:flex; gap:.6rem; align-items:flex-start; font-size:.85rem; overflow-wrap:anywhere; }
+label[hidden] { display:none; }
+label input { width:18px; height:18px; flex-shrink:0; accent-color:#3b82f6; }
+#error { display:none; background:rgba(239,68,68,.15); border:1px solid #ef4444; color:#f87171; padding:.75rem 1rem; border-radius:8px; margin-bottom:1.25rem; font-size:.88rem; overflow-wrap:anywhere; }
+footer { text-align:center; margin-top:1.5rem; font-size:.75rem; color:#94a3b8; }
+</style>
+</head>
+<body>
+<main>
+    <header><span>📡</span><h1>REGTECHES NOC</h1><p>Where are your servers watched from?</p></header>
+    <div id="error" role="alert"></div>
+    <div class="cards">
+        <section>
+            <h2>🌐 Connect to my NOC</h2>
+            <p>You already run the NOC on a server or NAS. This window shows the same servers, history and alerts.</p>
+            <input id="url" placeholder="http://192.168.1.50:8082" aria-label="Address of your NOC" spellcheck="false">
+            <button id="remote">🌐 Connect</button>
+        </section>
+        <section>
+            <h2>🖥️ Watch from this PC</h2>
+            <p id="localText">This PC checks the servers itself, as long as this program is open. It has its own server list and alerts.</p>
+            <label id="oldRow" hidden><input type="checkbox" id="useOld" checked><span>Bring over my old server list:<br><small id="oldPath"></small></span></label>
+            <button class="plain" id="pick">📂 Choose an old server list (noc_config.json)...</button>
+            <button id="local">🖥️ Watch from this PC</button>
+        </section>
+    </div>
+    <footer>You can change this later with the 🖥️ Desktop button. © 2026 REGTeches — Ronald Goodchild · <span id="version"></span></footer>
+</main>
+<script>
+const data = /*DATA*/null || { version: '', error: '', url: '', old: '', servers: 0 };
+const $ = id => document.getElementById(id);
+let old = data.servers ? '' : data.old;
+
+function showError(text) { $('error').textContent = text ? '⚠️ ' + text : ''; $('error').style.display = text ? 'block' : 'none'; }
+function showOld() { $('oldRow').hidden = !old; $('oldPath').textContent = old; }
+async function run(button, label, work) {
+    const all = document.querySelectorAll('button'), before = button.textContent;
+    showError('');
+    all.forEach(b => { b.disabled = true; });
+    button.textContent = label;
+    const reply = await work();
+    if (!reply.ok) showError(reply.error);
+    if (!reply.ok || 'path' in reply) { all.forEach(b => { b.disabled = false; }); button.textContent = before; }
+    return reply;
+}
+
+$('version').textContent = 'Desktop ' + data.version;
+$('url').value = data.url;
+if (data.servers) $('localText').textContent += ` ${data.servers} server${data.servers > 1 ? 's' : ''} in the list now.`;
+showError(data.error);
+showOld();
+$('remote').onclick = () => run($('remote'), '⏳ Looking for your NOC...', () => pywebview.api.use_remote($('url').value));
+$('url').onkeydown = e => { if (e.key === 'Enter') $('remote').click(); };
+$('local').onclick = () => run($('local'), '⏳ Starting...', () => pywebview.api.use_local(old && $('useOld').checked ? old : ''));
+$('pick').onclick = async () => {
+    const reply = await run($('pick'), '📂 Choose a file...', () => pywebview.api.pick_old_list());
+    if (reply.path) { old = reply.path; $('useOld').checked = true; showOld(); }
+};
+</script>
+</body>
+</html>

@@ -4,6 +4,12 @@ Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
 
+## Desktop 3.0.0 - 2026-12-13
+- The desktop edition now **shows the web edition in its own window** (`desktop/noc_desktop.py`), so it has the same screens and features. On the first start you choose: connect to a NOC that is already running, or watch the servers from this PC.
+- Desktop extras on the server cards: open shares, map them to a drive letter, and start Remote Desktop, SSH, Telnet, FTP or RustDesk directly. Reports open in a second window, and an alarm sounds when a server goes down.
+- Brings over the server list and alert settings of desktop 2.x. Share passwords are no longer put on a command line.
+- The 2.5 program stays available as `desktop/noc_dashboard.py`. Not in 3.0: system info of Windows PCs over WMI (use the agent instead) and the menu that starts other REGTeches tools.
+
 ## Web 5.17.1 - 2026-12-13
 - Web Overview on phones and tablets: all buttons at the top fit on the screen, and the status has its own line.
 
