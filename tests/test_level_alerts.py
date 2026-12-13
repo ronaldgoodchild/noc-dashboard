@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 import noc_web
 
 IP = "192.0.2.1"
-SENDERS = ("send_sms_alert", "send_email_alert", "send_webhook_alert", "send_ntfy_alert")
+SENDERS = ("send_sms_alert", "send_email_alert", "send_webhook_alert", "send_ntfy_alert", "send_push_alert")
 
 
 class TestLevelAlerts(unittest.TestCase):

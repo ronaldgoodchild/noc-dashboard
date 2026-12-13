@@ -15,10 +15,12 @@ Comment on (or open) an issue first so we don't duplicate work.
 - [ ] Optional HTTPS / reverse-proxy guide; login rate limiting
 
 ## Features
-- [x] Alert channels: SMS, email, Discord, Slack, ntfy
-- [ ] More alert channels: Telegram, Microsoft Teams
+- [x] Alert channels: SMS, email, Discord, Slack, ntfy, Telegram, Pushover, custom webhook
+- [ ] Microsoft Teams alerts
 - [ ] SNMP checks (UPS, switches, printers)
-- [ ] SSL certificate expiry checks
-- [ ] Historical charts stored in SQLite
+- [x] Web page checks (answer code, words on the page) and SSL certificate expiry
+- [x] Check-in monitoring for backups and other jobs
+- [x] Status page without a login, CSV export
+- [x] Historical charts stored in SQLite
 - [ ] Linux/macOS build of the desktop edition (replace `winsound`, WMI)
-- [ ] Import from Tech Sentinel Monitor / Uptime Kuma
+- [ ] Import from Uptime Kuma

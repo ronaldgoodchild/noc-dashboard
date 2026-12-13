@@ -11,9 +11,12 @@ function problemLine(p) {
     if (p.kind === 'load') {
         return `<span class="pb-icon">🔥</span><b>${pbEsc(p.name)}</b><span class="pb-what">HIGH LOAD: ${pbEsc(p.metric)} at ${p.value}% for ${p.minutes} min</span>`;
     }
+    if (p.kind === 'cert') {
+        return `<span class="pb-icon">🔐</span><b>${pbEsc(p.name)}</b><span class="pb-what">CERTIFICATE ${p.days < 0 ? 'HAS EXPIRED' : `ENDS IN ${p.days} DAY${p.days === 1 ? '' : 'S'}`}</span>`;
+    }
     const m = p.minutes;
     const ago = m == null ? '' : m < 1 ? ', just now' : m < 60 ? `, for ${m} min` : m < 2880 ? `, for ${Math.floor(m / 60)} h ${m % 60} min` : `, since ${p.since}`;
-    return `<span class="pb-icon">🔴</span><b>${pbEsc(p.name)}</b><span class="pb-what">DOWN${ago}</span><span class="pb-dim">${pbEsc(p.group)} · ${pbEsc(p.ip)}</span>`;
+    return `<span class="pb-icon">🔴</span><b>${pbEsc(p.name)}</b><span class="pb-what">DOWN${ago}${p.reason ? `: ${pbEsc(p.reason)}` : ''}</span><span class="pb-dim">${pbEsc(p.group)} · ${pbEsc(p.ip)}</span>`;
 }
 
 function pbSeen() { try { return JSON.parse(localStorage.getItem(PB_KEY)) || {}; } catch { return {}; } }
@@ -40,9 +43,9 @@ function showProblemPopup(problems) {
         document.body.appendChild(box);
     }
     const count = kind => fresh.filter(p => p.kind === kind).length;
-    const down = count('down'), disk = count('disk'), load = count('load');
+    const down = count('down'), disk = count('disk'), load = count('load'), cert = count('cert');
     box.querySelector('.pb-popup').classList.toggle('pb-only-disk', !down);
-    document.getElementById('pbTitle').textContent = '🚨 ' + [down ? `${down} server${down > 1 ? 's' : ''} down` : '', disk ? 'Low disk space' : '', load ? 'High load' : ''].filter(Boolean).join(' · ');
+    document.getElementById('pbTitle').textContent = '🚨 ' + [down ? `${down} server${down > 1 ? 's' : ''} down` : '', disk ? 'Low disk space' : '', load ? 'High load' : '', cert ? 'Certificate ends soon' : ''].filter(Boolean).join(' · ');
     box.querySelector('.pb-popup-list').innerHTML = fresh.map(p => `<div class="pb-row pb-${p.kind}">${problemLine(p)}</div>`).join('');
     document.getElementById('pbOk').onclick = () => {
         const s = pbSeen();

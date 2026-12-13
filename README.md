@@ -7,7 +7,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
 | **Desktop** (v3.0.0) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
-| **Web** (v5.17.1) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
+| **Web** (v5.18.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
 
@@ -44,7 +44,10 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 
 - Real-time ping monitoring (15 s to 10 min), uptime %, latency sparklines
 - **SMS alerts** through carrier email gateways (13+ carriers) - just a Gmail app password, no paid API
-- Email, Discord, Slack and **ntfy** push alerts (web edition)
+- Email, **ntfy**, Telegram, Pushover, Discord, Slack and custom webhook alerts (web edition)
+- **Web page checks** (web): the right answer, the right words on the page, and a warning before the certificate ends
+- **Job check-ins** (web): a backup or script opens its own address when it is done, and you hear about it when it does not
+- **Status page** without a login (web) for the servers you choose, and CSV downloads of servers and outages
 - Multi-protocol server cards: SMB, RDP, SSH, FTP/FTPS, Telnet, HTTP/HTTPS, Plex, custom ports
 - Open network shares, map drives, and start Remote Desktop, SSH, Telnet or FTP with one click; alarm sound when a server goes down (desktop)
 - **Overview page** (web): online / offline, average CPU and RAM, storage, response times and internet speed, with graphs over time

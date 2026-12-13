@@ -9,6 +9,8 @@ import os
 import re
 import shlex
 import argparse
+import csv
+import io
 import sys
 import json
 import time
@@ -41,11 +43,12 @@ from flask import (Flask, render_template, request, jsonify, session,
                    redirect, url_for, flash, abort)
 from markupsafe import Markup
 
+import noc_checks
 from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.17.1"
+APP_VERSION = "5.18.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -214,6 +217,8 @@ service_stats = {}        # ip_key -> list of {val, lbl} for inline card display
 service_info = {}         # ip_key -> raw numbers from the same collectors (details and averages)
 down_since = {}           # ip_key -> [unix time it went down, failed checks in a row]
 busy_since = {}           # problem id -> unix time a server's CPU or RAM went over the limit
+down_alerted = set()      # ip_keys whose outage was reported, or was already there at the first scan
+checkins = {}             # token of a check-in job -> [unix time, has it ever checked in]
 level_alerted = {}        # problem id -> name: low-disk and high-load alerts sent and not over yet
 level_alert_lock = threading.Lock()
 saved_history = None      # History, opened by main(): outages, uptime and load of the last 30 days
@@ -353,6 +358,7 @@ def load_sms_config():
         "alert_online": True,
         "alert_disk": True,
         "alert_load": True,
+        "alert_cert": True,
         "cooldown_minutes": 5,
         # Email alerts
         "email_enabled": False,
@@ -363,6 +369,12 @@ def load_sms_config():
         # ntfy push notifications (ntfy.sh or your own server)
         "ntfy_url": "https://ntfy.sh",
         "ntfy_topic": "",
+        # Telegram bot, Pushover, and any address that accepts JSON (Home Assistant, n8n, ...)
+        "telegram_token": "",
+        "telegram_chat": "",
+        "pushover_user": "",
+        "pushover_token": "",
+        "custom_webhook": "",
     }
 
 
@@ -575,7 +587,54 @@ def send_ntfy_alert(subject, body, online=False):
     threading.Thread(target=_send, daemon=True).start()
 
 
-def send_sms_for_ip(ip, name, online=False, ms=0):
+def _post_push(subject, body, online=False):
+    """Telegram, Pushover and the custom webhook. Returns {name: error, or "" when it was accepted}."""
+    def get(key):
+        return str(sms_config.get(key) or "").strip()
+
+    def form(**fields):
+        return urllib.parse.urlencode(fields).encode(), "application/x-www-form-urlencoded"
+
+    jobs = {}
+    if get("telegram_token") and get("telegram_chat"):
+        bot = urllib.parse.quote(get("telegram_token"), safe=":")
+        jobs["Telegram"] = (f"https://api.telegram.org/bot{bot}/sendMessage",
+                            *form(chat_id=get("telegram_chat"), text=f"{'🟢' if online else '🔴'} {subject}\n{body}"))
+    if get("pushover_user") and get("pushover_token"):
+        jobs["Pushover"] = ("https://api.pushover.net/1/messages.json",
+                            *form(user=get("pushover_user"), token=get("pushover_token"), title=subject,
+                                  message=body, priority=0 if online else 1))
+    if get("custom_webhook"):
+        jobs["Webhook"] = (get("custom_webhook"), json.dumps({
+            "title": subject, "message": body, "ok": bool(online),
+            "time": datetime.now().isoformat(timespec="seconds")}).encode(), "application/json")
+    results = {}
+    for name, (url, data, content_type) in jobs.items():
+        try:
+            req = urllib.request.Request(url, data=data, headers={"Content-Type": content_type}, method="POST")
+            urllib.request.urlopen(req, timeout=10)
+            results[name] = ""
+            log_event(f"{name} alert sent: {subject}", "INFO")
+        except Exception as e:
+            results[name] = str(e)
+            log_event(f"{name} alert error: {e}", "ERROR")
+    return results
+
+
+def send_push_alert(subject, body, online=False):
+    threading.Thread(target=lambda: _post_push(subject, body, online), daemon=True).start()
+
+
+def send_alert(subject, body, online=False):
+    """Send a message every way that is set up."""
+    send_sms_alert(subject, body)
+    send_email_alert(subject, body)
+    send_webhook_alert(subject, body, online=online)
+    send_ntfy_alert(subject, body, online=online)
+    send_push_alert(subject, body, online=online)
+
+
+def send_sms_for_ip(ip, name, online=False, ms=0, reason=""):
     cooldown = sms_config.get("cooldown_minutes", 5) * 60
     now = time.time()
     cooldown_key = f"{ip}_{'on' if online else 'off'}"
@@ -586,14 +645,11 @@ def send_sms_for_ip(ip, name, online=False, ms=0):
     timestamp = datetime.now().strftime("%I:%M %p")
     if online:
         subject = f"NOC: {name} ONLINE"
-        body = f"[NOC] {name} is back ONLINE at {timestamp} ({ms}ms)"
+        body = f"[NOC] {name} is back ONLINE at {timestamp}" + (f" ({ms}ms)" if ms is not None else "")
     else:
         subject = f"NOC: {name} OFFLINE"
-        body = f"[NOC ALERT] {name} went OFFLINE at {timestamp}"
-    send_sms_alert(subject, body)
-    send_email_alert(subject, body)
-    send_webhook_alert(subject, body, online=online)
-    send_ntfy_alert(subject, body, online=online)
+        body = f"[NOC ALERT] {name} went OFFLINE at {timestamp}" + (f": {reason}" if reason else "")
+    send_alert(subject, body, online=online)
     log_event(f"Alert sent: {subject}", "INFO")
 
 
@@ -688,6 +744,43 @@ def _find_name_for_ip(ip_key):
     return ip_key
 
 
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _save_checkin(token, seen=True):
+    checkins[token] = [time.time(), seen]
+    if saved_history:
+        saved_history.save_checkin(token, *checkins[token])
+    return checkins[token]
+
+
+def _check_checkin(check):
+    """(online, what is wrong) for a job that must check in. A new one gets its full time first."""
+    last = checkins.get(check.get("token"))
+    if last is None:
+        last = _save_checkin(check.get("token"), seen=False)
+    if (time.time() - last[0]) / 60 <= (_int(check.get("minutes")) or 60):
+        return True, ""
+    since = datetime.fromtimestamp(last[0]).strftime("%Y-%m-%d %H:%M")
+    return False, f"no check-in since {since}" if last[1] else "it never checked in"
+
+
+def _check_node(node):
+    """Run the web page or check-in test of one server."""
+    check, name = node["check"], node.get("name") or node.get("ip", "")
+    if check["type"] == "checkin":
+        online, reason = _check_checkin(check)
+        return {"online": online, "ms": None, "name": name, "reason": reason}
+    url, wait = str(check.get("url") or ""), max(PING_TIMEOUT, 5)
+    online, ms, reason = noc_checks.check_url(url, check.get("text") or "", _int(check.get("status")), wait)
+    return {"online": online, "ms": ms, "name": name, "reason": reason,
+            "cert_days": noc_checks.cert_days(url, wait) if online else None}
+
+
 def do_scan():
     """Scan all servers and update global state."""
     global scan_running
@@ -698,6 +791,7 @@ def do_scan():
 
     try:
         all_checks = []  # list of (ip_key, host, port, name, port_is_set)
+        own_checks = {}  # ip_key -> server that is watched by web page or check-in
 
         for node in nodes:
             ip = node.get("ip", "")
@@ -724,7 +818,10 @@ def do_scan():
                     host = ip
             else:
                 host = ip
-            all_checks.append((ip, host, port, name, port_is_set))
+            if noc_checks.check_type(node) in ("url", "checkin"):
+                own_checks[ip] = node
+            else:
+                all_checks.append((ip, host, port, name, port_is_set))
 
             # Sub-hosts
             for h in node.get("hosts", []):
@@ -775,42 +872,74 @@ def do_scan():
             t.start()
             threads.append(t)
 
+        def check_own(ck_ip_key, ck_node):
+            result = _check_node(ck_node)
+            with results_lock:
+                results[ck_ip_key] = result
+
+        pages = []
+        for ip_key, node in own_checks.items():
+            t = threading.Thread(target=check_own, args=(ip_key, node), daemon=True)
+            t.start()
+            pages.append(t)
+
         for t in threads:
             t.join(timeout=2 * PING_TIMEOUT + 3)   # a TCP check can be followed by a ping
+        give_up = time.monotonic() + 20            # together: one very slow page must not hold up the rest
+        for t in pages:
+            t.join(timeout=max(0, give_up - time.monotonic()))
+        with results_lock:
+            finished = dict(results)               # a page that answers after this is too late
+        for ip_key, node in own_checks.items():
+            finished.setdefault(ip_key, {"online": False, "ms": 0, "name": node.get("name") or ip_key,
+                                         "reason": "no answer in time"})
 
         # Update global state
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        for ip_key, result in results.items():
+        fails_needed = max(1, int(_limit("alert_after_fails", 2)))
+        for ip_key, result in finished.items():
             online = result["online"]
             ms = result["ms"]
             name = result["name"]
+            reason = result.get("reason", "")
+            maintained = ip_key in maintenance_ips
 
             # Check for status changes (not during maintenance)
             prev = prev_statuses.get(ip_key)
-            if prev is not None and prev != online and ip_key not in maintenance_ips:
+            if prev is not None and prev != online and not maintained:
                 if online:
-                    log_event(f"🟢 {name} ({ip_key}) came ONLINE ({ms}ms)", "OK")
-                    if sms_config.get("alert_online"):
-                        send_sms_for_ip(ip_key, name, online=True, ms=ms)
+                    log_event(f"🟢 {name} ({ip_key}) came ONLINE" + (f" ({ms}ms)" if ms is not None else ""), "OK")
                 else:
-                    log_event(f"🔴 {name} ({ip_key}) went OFFLINE", "ERROR")
-                    if sms_config.get("alert_offline"):
-                        send_sms_for_ip(ip_key, name, online=False)
+                    log_event(f"🔴 {name} ({ip_key}) went OFFLINE" + (f": {reason}" if reason else ""), "ERROR")
 
+            # Messages: after enough failed checks in a row, and "back online" only for a reported outage
             if online:
                 down_since.pop(ip_key, None)
+                if ip_key in down_alerted:
+                    down_alerted.discard(ip_key)
+                    if sms_config.get("alert_online") and not maintained:
+                        send_sms_for_ip(ip_key, name, online=True, ms=ms)
             else:
-                down_since.setdefault(ip_key, [time.time(), 0])[1] += 1
+                outage = down_since.setdefault(ip_key, [time.time(), 0])
+                outage[1] += 1
+                if prev is None:
+                    down_alerted.add(ip_key)       # already down when the NOC started: no message about that
+                elif outage[1] >= fails_needed and ip_key not in down_alerted and not maintained:
+                    down_alerted.add(ip_key)
+                    if sms_config.get("alert_offline"):
+                        send_sms_for_ip(ip_key, name, online=False, reason=reason)
 
             prev_statuses[ip_key] = online
             node_statuses[ip_key] = {
-                "online": online, "ms": ms, "last_check": now_str
+                "online": online, "ms": ms, "last_check": now_str, "reason": reason,
+                "cert_days": result.get("cert_days"),
             }
 
-            # Ping history for sparkline
-            if ip_key not in ping_history:
-                ping_history[ip_key] = deque(maxlen=HISTORY_SIZE)
-            ping_history[ip_key].append(ms if online else -1)
+            # Ping history for sparkline (a job that checks in has no response time)
+            if ms is not None:
+                if ip_key not in ping_history:
+                    ping_history[ip_key] = deque(maxlen=HISTORY_SIZE)
+                ping_history[ip_key].append(ms if online else -1)
 
             # Uptime tracking
             if ip_key not in uptime_data:
@@ -820,7 +949,7 @@ def do_scan():
                 uptime_data[ip_key]["up"] += 1
 
         # Write backwards-compatible JSON for PHP NOC page
-        _write_status_json(results, now_str)
+        _write_status_json(finished, now_str)
 
         # Check maintenance timers
         expired = []
@@ -896,6 +1025,9 @@ def _watched_levels():
             if isinstance(value, (int, float)):
                 levels[f"load:{metric}:{ip}"] = {"kind": "load", "ip": ip, "name": node.get("name") or ip,
                                                  "metric": metric.upper(), "value": value}
+        days = node_statuses.get(ip, {}).get("cert_days")
+        if days is not None and current(ip):
+            levels[f"cert:{ip}"] = {"kind": "cert", "ip": ip, "name": node.get("name") or ip, "value": days}
     return levels
 
 
@@ -912,15 +1044,18 @@ def _track_load(levels, now):
 
 
 def _level_problems():
-    """Disks over the limit, and servers that have been busy for long enough."""
+    """Disks over the limit, servers that have been busy for long enough, certificates that end soon."""
     disk_limit, now = _limit("disk_alert_pct", 90), time.time()
-    wait = _limit("load_alert_minutes", 10)
+    wait, cert_limit = _limit("load_alert_minutes", 10), _limit("cert_alert_days", 14)
     found = []
     for key, level in _watched_levels().items():
         base = {"id": key, "kind": level["kind"], "ip": level["ip"], "name": level["name"], "confirmed": True}
         if level["kind"] == "disk":
             if disk_limit > 0 and level["value"] >= disk_limit:
                 found.append({**base, "used_pct": level["value"], "free_gb": level["free_gb"]})
+        elif level["kind"] == "cert":
+            if 0 < cert_limit and level["value"] <= cert_limit:
+                found.append({**base, "days": level["value"]})
         elif key in busy_since and now - busy_since[key] >= wait * 60:
             found.append({**base, "metric": level["metric"], "value": level["value"],
                           "minutes": int((now - busy_since[key]) / 60)})
@@ -931,16 +1066,21 @@ def _problem_text(p):
     if p["kind"] == "disk":
         free = f", {p['free_gb']} GB left" if p.get("free_gb") is not None else ""
         return f"{p['name']} is {p['used_pct']}% full{free}"
+    if p["kind"] == "cert":
+        return f"{p['name']}: the certificate " + (
+            "has expired" if p["days"] < 0 else f"ends in {p['days']} day{'' if p['days'] == 1 else 's'}")
     return f"{p['name']}: {p['metric']} at {p['value']}% for {p['minutes']} min"
 
 
 def check_level_alerts():
-    """Message once when a disk gets too full or a server stays busy, and once when that is over."""
+    """Message once when a disk gets too full, a server stays busy or a certificate is about to end,
+    and once when that is over."""
     with level_alert_lock:
         levels = _watched_levels()
         _track_load(levels, time.time())
-        limits = {"disk": _limit("disk_alert_pct", 90), "load": _limit("load_alert_pct", 90)}
-        wanted = {"disk": sms_config.get("alert_disk", True), "load": sms_config.get("alert_load", True)}
+        limits = {"disk": _limit("disk_alert_pct", 90), "load": _limit("load_alert_pct", 90),
+                  "cert": _limit("cert_alert_days", 14)}
+        wanted = {kind: sms_config.get(f"alert_{kind}", True) for kind in limits}
         before = dict(level_alerted)
 
         new = [p for p in _level_problems() if wanted[p["kind"]] and p["id"] not in level_alerted]
@@ -951,6 +1091,10 @@ def check_level_alerts():
             kind = key.split(":", 1)[0]
             if limits.get(kind, 0) <= 0 or not wanted.get(kind):
                 del level_alerted[key]                          # switched off: forget it without a message
+            elif kind == "cert":
+                if key in levels and levels[key]["value"] > limits[kind]:
+                    del level_alerted[key]
+                    over.append(f"{levels[key]['name']}: the certificate is good for {levels[key]['value']} days again")
             elif key in levels and levels[key]["value"] < limits[kind] - (2 if kind == "disk" else 5):
                 del level_alerted[key]
                 level = levels[key]
@@ -963,17 +1107,14 @@ def check_level_alerts():
         if not items:
             continue
         kinds = {p["kind"] for p in new}
+        titles = {"disk": "low disk space", "load": "high load", "cert": "certificate ends soon"}
         subject = "NOC: back to normal" if good else (
-            "NOC: low disk space" if kinds == {"disk"} else "NOC: high load" if kinds == {"load"}
-            else "NOC: low disk space and high load")
+            "NOC: " + " and ".join(title for kind, title in titles.items() if kind in kinds))
         lines = items if good else [_problem_text(p) for p in items]
         for line in lines:
             log_event(("🟢 " if good else "🟠 ") + line, "OK" if good else "WARN")
         body = "\n".join(lines)
-        send_sms_alert(subject, body)
-        send_email_alert(subject, body)
-        send_webhook_alert(subject, body, online=good)
-        send_ntfy_alert(subject, body, online=good)
+        send_alert(subject, body, online=good)
 
 
 def _current_problems():
@@ -996,6 +1137,7 @@ def _current_problems():
             "group": node.get("group") or "Ungrouped",
             "since": datetime.fromtimestamp(since).strftime("%Y-%m-%d %H:%M") if since else "",
             "minutes": int((time.time() - since) / 60) if since else None,
+            "reason": status.get("reason", ""),
             "confirmed": fails >= 2,
         })
     problems += _level_problems()
@@ -1070,6 +1212,7 @@ def _start_history():
     saved_history = History(HISTORY_FILE, log_event)
     uptime_data.update(saved_history.uptime())
     level_alerted.update(saved_history.alerted())
+    checkins.update(saved_history.checkins())
     for ip, start in saved_history.open_outages().items():
         down_since[ip] = [start, 1]                 # still down since then, if the first check fails too
 
@@ -1096,7 +1239,7 @@ def _write_status_json(results, timestamp):
             "manage_url": manage_url,
             "icon": icon,
             "online": status.get("online", False),
-            "response_time": status.get("ms", 0),
+            "response_time": status.get("ms") or 0,
         })
     data = {"timestamp": timestamp, "servers": servers}
     try:
@@ -2292,6 +2435,54 @@ def api_calendar():
     return jsonify({"calendar": calendar_events})
 
 
+def _check_note(node, status):
+    """Short extra text on the card of a web page or check-in."""
+    kind = noc_checks.check_type(node)
+    if kind == "url" and status.get("cert_days") is not None:
+        days = status["cert_days"]
+        return f"🔐 Certificate: {days} days left" if days >= 0 else "🔐 Certificate has expired"
+    if kind == "checkin":
+        last = checkins.get(node["check"].get("token"))
+        return ("⏰ Last check-in: " + datetime.fromtimestamp(last[0]).strftime("%Y-%m-%d %H:%M")
+                if last and last[1] else "⏰ Waiting for the first check-in")
+    return ""
+
+
+@app.route("/checkin/<token>", methods=["GET", "POST"])
+def job_checkin(token):
+    """A job reports that it ran. No login: the long random token is the key."""
+    node = next((n for n in nodes if noc_checks.check_type(n) == "checkin" and n["check"].get("token") == token), None)
+    if not node:
+        abort(404)
+    first = not checkins.get(token, (0, False))[1]
+    _save_checkin(token)
+    if first:
+        log_event(f"⏰ First check-in of {node.get('name')}", "OK")
+    return "OK\n", 200, {"Content-Type": "text/plain", "Cache-Control": "no-store"}
+
+
+@app.route("/status")
+def public_status():
+    """Status page without a login. Shows only servers that were ticked for it, and never an address."""
+    shown = [n for n in nodes if n.get("public_status") and n.get("ip")]
+    if not shown:
+        abort(404)
+    days = saved_history.daily([n["ip"] for n in shown]) if saved_history else {}
+    rows = []
+    for node in shown:
+        ip = node["ip"]
+        online = node_statuses.get(ip, {}).get("online")
+        total = uptime_data.get(ip, {"up": 0, "total": 0})
+        rows.append({
+            "name": node.get("name") or "Server", "days": days.get(ip, []),
+            "state": "maint" if ip in maintenance_ips else "unknown" if online is None else "up" if online else "down",
+            "uptime": int(total["up"] / total["total"] * 1000) / 10 if total["total"] else None,
+        })
+    return render_template("status.html", rows=rows, app_name=APP_NAME,
+                           down=sum(row["state"] == "down" for row in rows),
+                           checked=datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
 @app.route("/api/status")
 @login_required
 def api_status():
@@ -2356,6 +2547,10 @@ def api_status():
             "online": status.get("online", False),
             "ms": status.get("ms", 0),
             "last_check": status.get("last_check", "never"),
+            "reason": status.get("reason", ""),
+            "check": node.get("check"),
+            "check_note": _check_note(node, status),
+            "public_status": bool(node.get("public_status")),
             "in_maintenance": ip in maintenance_ips,
             "sparkline": hist,
             "uptime_pct": uptime_pct,
@@ -2556,6 +2751,20 @@ def api_ntfy_test():
     return jsonify({"ok": True, "message": "Test ntfy notification sent"})
 
 
+@app.route("/api/push-test", methods=["POST"])
+@login_required
+def api_push_test():
+    """Send a test message to Telegram, Pushover and the custom webhook, and wait for the answers."""
+    results = _post_push(f"NOC Test: {APP_NAME}", f"This works! Sent at {datetime.now():%I:%M %p}.", online=True)
+    if not results:
+        return jsonify({"ok": False, "error": "Telegram, Pushover and the webhook are empty: "
+                                              "fill one in and save first."}), 400
+    failed = "; ".join(f"{name}: {error}" for name, error in results.items() if error)
+    if failed:
+        return jsonify({"ok": False, "error": failed}), 502
+    return jsonify({"ok": True, "message": "Sent to " + ", ".join(results)})
+
+
 @app.route("/api/events")
 @login_required
 def api_events():
@@ -2573,6 +2782,9 @@ def api_nodes():
     if request.method == "POST":
         # Add new node
         node = request.json
+        error = noc_checks.clean_node(node, nodes)
+        if error:
+            return jsonify({"error": error}), 400
         nodes.append(node)
         save_config()
         log_event(f"Server added: {node.get('name', '?')}", "INFO")
@@ -2583,6 +2795,9 @@ def api_nodes():
         idx = request.json.get("index")
         node = request.json.get("node")
         if idx is not None and 0 <= idx < len(nodes):
+            error = noc_checks.clean_node(node, nodes[:idx] + nodes[idx + 1:])
+            if error:
+                return jsonify({"error": error}), 400
             nodes[idx] = node
             save_config()
             log_event(f"Server updated: {node.get('name', '?')}", "INFO")
@@ -2705,6 +2920,44 @@ def master_report():
         offline=[r for r in rows if r["status"] == "OFFLINE"],
         health=round(counts["ONLINE"] / len(rows) * 100) if rows else 0,
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+
+def _csv_file(name, header, rows):
+    """A spreadsheet download. Text that a spreadsheet would run as a formula gets a ' in front."""
+    def safe(v):
+        return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+    out = io.StringIO()
+    csv.writer(out).writerows([header] + [[safe(v) for v in row] for row in rows])
+    return "\ufeff" + out.getvalue(), 200, {        # the mark makes Excel read it as UTF-8
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": f'attachment; filename="{name}-{datetime.now():%Y-%m-%d}.csv"'}
+
+
+@app.route("/export/servers.csv")
+@login_required
+def export_servers():
+    rows = []
+    for node in nodes:
+        if node.get("ip"):
+            d = _report_data(node)
+            rows.append([d["name"], d["ip"], node.get("group") or "", d["status"], d["last_check"], d["uptime_pct"],
+                         d["checks"], d["avg_ms"], d["cpu"], d["ram"],
+                         max((v["used_pct"] for v in d["volumes"] if v["used_pct"] is not None), default=None)])
+    return _csv_file("noc-servers", ["Server", "Address", "Group", "Status", "Last check", "Uptime % (30 days)",
+                                     "Checks", "Average ms", "CPU %", "RAM %", "Fullest disk %"], rows)
+
+
+@app.route("/export/outages.csv")
+@login_required
+def export_outages():
+    def when(t):
+        return datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+
+    return _csv_file("noc-outages", ["Server", "Address", "Down from", "Until", "Minutes", "Still down"],
+                     [[o["name"], o["ip"], when(o["start"]), when(o["end"]), round((o["end"] - o["start"]) / 60, 1),
+                       "yes" if o["open"] else "no"]
+                      for o in (saved_history.all_outages() if saved_history else [])])
 
 
 @app.route("/report/<path:ip>")
@@ -3312,7 +3565,7 @@ def api_settings():
         data = request.json or {}
         # coerce numeric fields
         for key in ("scan_interval", "ping_timeout", "port", "disk_alert_pct",
-                    "load_alert_pct", "load_alert_minutes"):
+                    "load_alert_pct", "load_alert_minutes", "cert_alert_days", "alert_after_fails"):
             if key in data:
                 try:
                     data[key] = int(data[key])
@@ -3349,6 +3602,8 @@ def api_settings():
     cfg.setdefault("disk_alert_pct", 90)
     cfg.setdefault("load_alert_pct", 90)
     cfg.setdefault("load_alert_minutes", 10)
+    cfg.setdefault("cert_alert_days", 14)
+    cfg.setdefault("alert_after_fails", 2)
     cfg.setdefault("show_calendar", False)
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
     return jsonify(cfg)

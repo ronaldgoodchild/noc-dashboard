@@ -139,7 +139,7 @@ function baseOpts(extra){ return Object.assign({ responsive:true, maintainAspect
     scales:{ x:{ ticks:{color:tickColor(),font:{size:10}}, grid:{color:gridColor()} },
              y:{ ticks:{color:tickColor(),font:{size:10}}, grid:{color:gridColor()}, beginAtZero:true } } }, extra||{}); }
 
-const slowest=nodes=>nodes.filter(n=>n.online&&!n.in_maintenance&&!n.chart_hidden).sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,16);
+const slowest=nodes=>nodes.filter(n=>n.online&&n.ms!=null&&!n.in_maintenance&&!n.chart_hidden).sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,16);
 const respColor=n=>(n.ms||0)>100?cssVar('--yellow'):cssVar('--green');
 const diskColor=d=>d.used_pct>=90?cssVar('--red'):(d.used_pct>=75?cssVar('--yellow'):cssVar('--green'));
 

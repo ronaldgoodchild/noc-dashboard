@@ -4,6 +4,15 @@ Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
 
+## Web 5.18.0 - 2026-12-13
+- Web **web page checks**: under Edit server > "What to check", watch an address instead of a port. It is down when there is no answer, the wrong answer code, or the words you chose are not on the page. The alert and the card say which.
+- Web **certificate warning**: 14 days before the certificate of a watched https page ends (also a self-signed one), once, and again when it is renewed. The number of days is in App Settings (0 = off).
+- Web **check-in monitoring** for backups and scripts: the job opens its own `/checkin/...` address when it is done, and you get an alert when that does not happen in time.
+- Web **Telegram**, **Pushover** and **custom webhook** alerts (JSON, for Home Assistant, n8n and others), with a test button that shows the answer.
+- Web **status page** at `/status` that opens without a login. It shows only the servers you tick for it, with name, state and 30 days of uptime, never an address. It does not exist until you tick one.
+- Web: **CSV downloads** of the servers and of all outages of the last 30 days, on the Master Report.
+- Web: an outage message is now sent after **2 failed checks in a row** (App Settings; 1 = at once, as before), and a "back online" message only for an outage that was reported. A server that is still down when its maintenance ends is now reported.
+
 ## Desktop 3.0.0 - 2026-12-13
 - The desktop edition now **shows the web edition in its own window** (`desktop/noc_desktop.py`), so it has the same screens and features. On the first start you choose: connect to a NOC that is already running, or watch the servers from this PC.
 - Desktop extras on the server cards: open shares, map them to a drive letter, and start Remote Desktop, SSH, Telnet, FTP or RustDesk directly. Reports open in a second window, and an alarm sounds when a server goes down.

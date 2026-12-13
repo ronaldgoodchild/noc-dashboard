@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS load (ts INTEGER PRIMARY KEY, cpu REAL, cpu_n INTEGER
 CREATE TABLE IF NOT EXISTS checks (day INTEGER, ip TEXT, up INTEGER, total INTEGER, PRIMARY KEY (day, ip));
 CREATE TABLE IF NOT EXISTS outages (id INTEGER PRIMARY KEY, ip TEXT, name TEXT, start REAL, last REAL, open INTEGER);
 CREATE TABLE IF NOT EXISTS alerted (id TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS checkins (token TEXT PRIMARY KEY, last REAL, seen INTEGER);
 CREATE INDEX IF NOT EXISTS outages_last ON outages (last);
 """
 
@@ -126,6 +127,29 @@ class History:
             db.execute("DELETE FROM alerted")
             db.executemany("INSERT INTO alerted VALUES (?,?)", list(alerted.items()))
         self._run(work, None)
+
+    def checkins(self):
+        """{token: [last time, has it ever checked in]} of the jobs that check in."""
+        return self._run(lambda db: {t: [last, bool(seen)] for t, last, seen in
+                                     db.execute("SELECT token, last, seen FROM checkins")}, {})
+
+    def save_checkin(self, token, last, seen):
+        self._run(lambda db: db.execute("INSERT OR REPLACE INTO checkins VALUES (?,?,?)",
+                                        (token, last, int(seen))), None)
+
+    def daily(self, ips, now=None):
+        """{ip: [% of checks that were good, oldest day first]} for 30 days; None on a day without checks."""
+        today = int((time.time() if now is None else now) // 86400)
+        rows = self._run(lambda db: db.execute(
+            "SELECT day, ip, up, total FROM checks WHERE day>?", (today - 30,)).fetchall(), [])
+        pct = {(day, ip): int(up / total * 1000) / 10 for day, ip, up, total in rows if total}
+        return {ip: [pct.get((day, ip)) for day in range(today - 29, today + 1)] for ip in ips}
+
+    def all_outages(self):
+        """Every saved outage, newest first."""
+        return self._run(lambda db: [
+            {"ip": ip, "name": name, "start": start, "end": end, "open": bool(still)} for ip, name, start, end, still in
+            db.execute("SELECT ip, name, start, last, open FROM outages ORDER BY start DESC")], [])
 
     def outages(self, ip, limit=20):
         """The newest outages of one server."""
