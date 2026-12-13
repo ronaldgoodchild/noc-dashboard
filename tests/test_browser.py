@@ -124,6 +124,12 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.page.fill('input[name="password"]', password)
         self.page.locator('input[name="password"]').press("Enter")
 
+    def _open_console(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.get_by_role("link", name="Console").click()
+        self.page.wait_for_url(self.base + "/console")
+
     # ── tests ────────────────────────────────────────────────────────────────
 
     def test_wrong_password_is_rejected(self):
@@ -136,8 +142,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.assertIn("/login", self.page.url)
 
     def test_dashboard_shows_cards_sidebar_and_down_server(self):
-        self._login()
-        self.page.wait_for_url(self.base + "/")
+        self._open_console()
         cards = self.page.locator("#cardsArea")
         expect(cards).to_contain_text("Loopback Box")
         expect(cards).to_contain_text("Ghost Router")
@@ -154,8 +159,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.assertEqual(self.js_errors, [])
 
     def test_side_panels_about_and_rustdesk_button(self):
-        self._login()
-        self.page.wait_for_url(self.base + "/")
+        self._open_console()
         expect(self.page.locator(".mini-card")).to_have_count(2)
         # RustDesk needs an ID; neither test server has one
         expect(self.page.locator(".btn-rustdesk")).to_have_count(0)
@@ -168,8 +172,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.assertEqual(self.js_errors, [])
 
     def test_add_a_camera_and_open_it(self):
-        self._login()
-        self.page.wait_for_url(self.base + "/")
+        self._open_console()
         self.page.get_by_role("button", name="Cameras").click()
         expect(self.page.locator(".modal-body")).to_contain_text("No cameras yet")
         self.page.get_by_role("button", name="Manage cameras").click()
@@ -188,16 +191,18 @@ class TestDashboardInBrowser(unittest.TestCase):
     def test_overview_page_kpis_and_charts(self):
         self._login()
         self.page.wait_for_url(self.base + "/")
-        self.page.get_by_role("link", name="Overview").click()
-        self.page.wait_for_url(self.base + "/overview")
-        expect(self.page.locator("#kpi-total")).to_have_text("2", timeout=45000)
-        for chart in ("#chStatus", "#chOnline", "#chResp"):
+        expect(self.page.locator("#healthPillText")).to_have_text("1 server down: Ghost Router", timeout=45000)
+        expect(self.page.locator("#kpi-online")).to_have_text("1/2")
+        expect(self.page.locator("#kpi-ms")).to_contain_text("ms")
+        for chart in ("#chStatus", "#chCpuRam", "#chOnline", "#chResp"):
             expect(self.page.locator(chart)).to_be_visible()
+        expect(self.page.locator("#diskEmpty")).to_be_visible()       # no server reports disks here
+        self.page.get_by_role("button", name="Refresh").click()       # second draw updates in place
+        self.page.locator("#themeToggle").click()
         self.assertEqual(self.js_errors, [])
 
     def test_logout_ends_the_session(self):
-        self._login()
-        self.page.wait_for_url(self.base + "/")
+        self._open_console()
         self.page.goto(self.base + "/logout")
         self.page.goto(self.base + "/")
         self.assertIn("/login", self.page.url)

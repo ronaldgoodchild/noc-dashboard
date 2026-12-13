@@ -62,8 +62,9 @@ class TestNocWebTemplatesAndStatic(unittest.TestCase):
             login_resp = self.client.post("/login", data={"username": auth_user, "password": auth_pass})
             self.assertEqual(login_resp.status_code, 302)
 
-            # Access dashboard
-            dash_resp = self.client.get("/")
+            # Login lands on the Overview; the console has its own address
+            self.assertEqual(login_resp.headers["Location"], "/")
+            dash_resp = self.client.get("/console")
             self.assertEqual(dash_resp.status_code, 200)
             dash_html = dash_resp.get_data(as_text=True)
             self.assertIn("REGTECHES NOC", dash_html)
@@ -104,7 +105,7 @@ class TestSettings(unittest.TestCase):
                     mock.patch.object(noc_web, "SCAN_INTERVAL", 30), mock.patch.object(noc_web, "PING_TIMEOUT", 2):
                 self.assertEqual(client.get("/api/settings").get_json()["rdp_button"], "file")
                 self.assertTrue(client.post("/api/settings", json={"rdp_button": "link"}).get_json()["ok"])
-                self.assertIn("const RDP_LINK = true", client.get("/").get_data(as_text=True))
+                self.assertIn("const RDP_LINK = true", client.get("/console").get_data(as_text=True))
             with open(path, encoding="utf-8") as f:
                 saved = json.load(f)
         self.assertEqual(saved["custom_key"], {"a": 1})
@@ -133,6 +134,17 @@ class TestOverview(unittest.TestCase):
         }
         noc_web.maintenance_ips = {"192.0.2.4"}
         noc_web.metrics_history.clear()
+        p = mock.patch.dict(noc_web.service_info, {
+            "192.0.2.1": {"type": "noc-agent", "cpu_pct": 10.0, "ram_pct": 40, "volumes": [
+                {"label": "C:", "used_pct": 55.0, "free_gb": 45.0, "total_gb": 100.0}, {"label": "no numbers"}]},
+            "192.0.2.2": {"type": "glances", "cpu_pct": 31.0, "ram_pct": 60,
+                          "volumes": [{"label": "/data", "used_pct": 91.0}]},
+            "192.0.2.5": {"type": "plex", "streams": 2},
+            "192.0.2.6": {"type": "sabnzbd", "queue_count": 3, "queue_mb": 700.25},
+            "192.0.2.3": {"error": "timeout", "cpu_pct": 99},
+        }, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         noc_web.nodes, noc_web.node_statuses = self._saved[0], self._saved[1]
@@ -145,7 +157,7 @@ class TestOverview(unittest.TestCase):
         self.assertEqual(resp.status_code, 302)
 
     def test_overview_requires_login(self):
-        for path in ("/overview", "/api/overview"):
+        for path in ("/", "/console", "/overview", "/api/overview"):
             resp = self.client.get(path)
             self.assertEqual(resp.status_code, 302, path)
             self.assertIn("/login", resp.headers["Location"])
@@ -155,6 +167,13 @@ class TestOverview(unittest.TestCase):
         self.assertEqual((ov["online"], ov["offline"], ov["maintenance"], ov["total"]), (2, 1, 1, 4))
         self.assertEqual(ov["health"], "warn")
         self.assertEqual(ov["avg_ms"], 20.0)   # only online servers count
+
+    def test_averages_and_totals_from_the_collectors(self):
+        self.assertEqual(noc_web._compute_overview()["metrics"],
+                         {"cpu_avg": 20, "ram_avg": 50, "host_count": 2,     # the failing host is left out
+                          "plex_streams": 2, "dl_count": 3, "dl_mb": 700.2})
+        noc_web.service_info.clear()
+        self.assertIsNone(noc_web._compute_overview()["metrics"]["cpu_avg"])
 
     def test_compute_overview_all_down_and_all_up(self):
         noc_web.maintenance_ips = set()
@@ -172,6 +191,7 @@ class TestOverview(unittest.TestCase):
         point = noc_web.metrics_history[-1]
         self.assertEqual((point["online"], point["offline"], point["total"]), (2, 1, 4))
         self.assertIn("ts", point)
+        self.assertEqual((point["cpu_avg"], point["ram_avg"]), (20, 50))
 
     def test_api_overview_payload(self):
         noc_web._record_metrics_snapshot()
@@ -180,10 +200,12 @@ class TestOverview(unittest.TestCase):
             resp = self.client.get("/api/overview")
             self.assertEqual(resp.status_code, 200)
             data = resp.get_json()
-        self.assertEqual(set(data), {"summary", "metrics_history", "nodes"})
+        self.assertEqual(set(data), {"summary", "metrics_history", "nodes", "disks"})
         self.assertEqual(data["summary"]["online"], 2)
         self.assertEqual(data["summary"]["health"], "warn")
         self.assertEqual(len(data["metrics_history"]), 1)
+        self.assertEqual([(d["name"], d["used_pct"]) for d in data["disks"]],     # fullest first
+                         [("B · /data", 91.0), ("A · C:", 55.0)])
         by_name = {n["name"]: n for n in data["nodes"]}
         self.assertTrue(by_name["A"]["online"])
         self.assertFalse(by_name["C"]["online"])
@@ -192,14 +214,17 @@ class TestOverview(unittest.TestCase):
     def test_overview_page_renders_and_links(self):
         with self.client:
             self._login()
-            resp = self.client.get("/overview")
+            old = self.client.get("/overview")     # bookmarks keep working
+            self.assertEqual((old.status_code, old.headers["Location"]), (302, "/"))
+            resp = self.client.get("/")
             self.assertEqual(resp.status_code, 200)
             html = resp.get_data(as_text=True)
             self.assertIn("/static/js/overview.js", html)
             self.assertIn("/static/css/overview.css", html)
             self.assertIn("chStatus", html)
-            # The dashboard links to it
-            self.assertIn('href="/overview"', self.client.get("/").get_data(as_text=True))
+            # The two pages link to each other
+            self.assertIn('href="/console"', html)
+            self.assertIn('href="/"', self.client.get("/console").get_data(as_text=True))
         for static_path in ("/static/js/overview.js", "/static/css/overview.css"):
             static_resp = self.client.get(static_path)
             self.assertEqual(static_resp.status_code, 200, static_path)

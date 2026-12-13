@@ -778,9 +778,6 @@ def do_scan():
         # Write backwards-compatible JSON for PHP NOC page
         _write_status_json(results, now_str)
 
-        # Record one point for the Overview graphs
-        _record_metrics_snapshot()
-
         # Check maintenance timers
         expired = []
         for ip, timer in maintenance_timers.items():
@@ -819,10 +816,35 @@ def _compute_overview():
             offline += 1
     total = len(nodes)
     health = "good" if offline == 0 else ("warn" if online > 0 else "bad")
+
+    # Averages and totals over every server that reports numbers
+    cpu_vals, ram_vals = [], []
+    plex_streams, dl_count, dl_mb = 0, 0, 0.0
+    for info in list(service_info.values()):
+        if not info or "error" in info:
+            continue
+        if isinstance(info.get("cpu_pct"), (int, float)):
+            cpu_vals.append(info["cpu_pct"])
+        if isinstance(info.get("ram_pct"), (int, float)):
+            ram_vals.append(info["ram_pct"])
+        if info.get("type") == "plex":
+            plex_streams += int(info.get("streams", 0) or 0)
+        if info.get("type") == "sabnzbd":
+            dl_count += int(info.get("queue_count", 0) or 0)
+            dl_mb    += float(info.get("queue_mb", 0) or 0)
+
     return {
         "online": online, "offline": offline, "maintenance": maint, "total": total,
         "health": health,
         "avg_ms": round(sum(online_ms) / len(online_ms), 1) if online_ms else None,
+        "metrics": {
+            "cpu_avg":      round(sum(cpu_vals) / len(cpu_vals)) if cpu_vals else None,
+            "ram_avg":      round(sum(ram_vals) / len(ram_vals)) if ram_vals else None,
+            "host_count":   len(cpu_vals),
+            "plex_streams": plex_streams,
+            "dl_count":     dl_count,
+            "dl_mb":        round(dl_mb, 1),
+        },
     }
 
 
@@ -836,6 +858,9 @@ def _record_metrics_snapshot():
             "offline": ov["offline"],
             "total":   ov["total"],
             "avg_ms":  ov["avg_ms"],
+            "cpu_avg": ov["metrics"]["cpu_avg"],
+            "ram_avg": ov["metrics"]["ram_avg"],
+            "plex":    ov["metrics"]["plex_streams"],
         })
     except Exception:
         pass
@@ -1841,6 +1866,8 @@ def fetch_all_service_stats():
         threads.append(t)
     for t in threads:
         t.join(timeout=20)
+    # One point for the Overview graphs, now that the numbers are fresh (runs after every scan)
+    _record_metrics_snapshot()
 
 
 # ─── Port Scanner ────────────────────────────────────────────────────────────
@@ -1933,7 +1960,7 @@ def login():
             session["username"] = username
             session.permanent = True
             log_event(f"User '{username}' logged in from {request.remote_addr}", "INFO")
-            return redirect(url_for("dashboard"))
+            return redirect(url_for("home"))
         else:
             log_event(f"Failed login attempt from {request.remote_addr}", "WARN")
             return render_template("login.html", error="Invalid credentials")
@@ -1948,7 +1975,15 @@ def logout():
 
 @app.route("/")
 @login_required
+def home():
+    """Landing page: the Overview (numbers, graphs, calendar, speed test)."""
+    return render_template("overview.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL)
+
+
+@app.route("/console")
+@login_required
 def dashboard():
+    """The live server console."""
     return render_template("dashboard.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL,
                            rdp_link=_cfg.get("rdp_button") == "link")
 
@@ -1956,8 +1991,8 @@ def dashboard():
 @app.route("/overview")
 @login_required
 def overview():
-    """Overview page: KPI tiles and graphs (status, servers online over time, response times)."""
-    return render_template("overview.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL)
+    """Old address of the Overview page."""
+    return redirect(url_for("home"))
 
 
 @app.route("/api/overview")
@@ -1966,8 +2001,10 @@ def api_overview():
     """Data for the Overview page: current KPIs plus time-series history."""
     ov = _compute_overview()
     node_list = []
+    ip_to_name = {}
     for node in nodes:
         ip = node.get("ip", "")
+        ip_to_name[ip] = node.get("name", ip)
         st = node_statuses.get(ip, {})
         node_list.append({
             "name": node.get("name", ip),
@@ -1976,14 +2013,35 @@ def api_overview():
             "ms": st.get("ms", 0),
             "in_maintenance": ip in maintenance_ips,
         })
+    # Aggregate disk volumes across all reporting hosts (agents / NAS)
+    disks = []
+    for ip, info in list(service_info.items()):
+        if not info or "error" in info:
+            continue
+        host = ip_to_name.get(ip, ip)
+        for v in (info.get("volumes") or []):
+            if not isinstance(v, dict) or v.get("used_pct") is None:
+                continue
+            label = str(v.get("label", "")).strip()
+            disks.append({
+                "name": f"{host} · {label}" if label else host,
+                "used_pct": v["used_pct"],
+                "total_gb": v.get("total_gb"),
+                "free_gb": v.get("free_gb"),
+            })
+    disks.sort(key=lambda d: d["used_pct"], reverse=True)
+    disks = disks[:14]
+
     return jsonify({
         "summary": {
             **ov,
+            "internet": last_speedtest,
             "last_scan": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "scan_interval": SCAN_INTERVAL,
         },
         "metrics_history": list(metrics_history),
         "nodes": node_list,
+        "disks": disks,
     })
 
 
