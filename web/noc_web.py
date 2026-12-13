@@ -44,6 +44,7 @@ DATA_DIR        = os.environ.get("NOC_DATA_DIR", _SCRIPT_DIR)
 SETTINGS_FILE   = os.path.join(DATA_DIR, "noc_settings.json")
 SERVERS_FILE    = os.path.join(DATA_DIR, "noc_servers.json")
 SMS_CONFIG_FILE = os.path.join(DATA_DIR, "noc_sms.json")
+SPEEDTEST_FILE  = os.path.join(DATA_DIR, "noc_speedtest.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
 STATUS_FILE = os.path.join(DATA_DIR, "noc_status.json")
 try:
@@ -199,6 +200,34 @@ scan_lock = threading.Lock()
 service_stats = {}        # ip_key -> list of {val, lbl} for inline card display
 metrics_history = deque(maxlen=576)   # Overview time-series, one point per scan (576 x 30s = ~4.8h)
 
+
+last_speedtest = None     # cached {down, up, ping, server, ts} from last speed test
+speedtest_history = []    # persisted list of past speed tests (oldest → newest)
+SPEEDTEST_HISTORY_MAX = 48
+
+
+def _load_speedtest_history():
+    """Restore speed-test history (and last result) from disk on startup."""
+    global speedtest_history, last_speedtest
+    if os.path.exists(SPEEDTEST_FILE):
+        try:
+            with open(SPEEDTEST_FILE, "r", encoding="utf-8") as f:
+                speedtest_history = json.load(f).get("history", [])
+            if speedtest_history:
+                last_speedtest = speedtest_history[-1]
+        except Exception:
+            speedtest_history, last_speedtest = [], None
+
+
+def _save_speedtest_history():
+    try:
+        with open(SPEEDTEST_FILE, "w", encoding="utf-8") as f:
+            json.dump({"history": speedtest_history}, f, indent=2)
+    except OSError as e:
+        log_event(f"Speed test history save error: {e}", "ERROR")
+
+
+_load_speedtest_history()
 
 # ─── Config Persistence ─────────────────────────────────────────────────────
 
@@ -1716,6 +1745,8 @@ def api_status():
             "online": online_count,
             "total": total,
             "maintenance": maint_count,
+            "internet": last_speedtest,
+            "internet_history": speedtest_history[-12:],
             "last_scan": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "scan_interval": SCAN_INTERVAL,
         },
@@ -2001,29 +2032,100 @@ def api_restore():
 
 # ─── Speed Test ──────────────────────────────────────────────────────────────
 
+def _speedtest_via_cli():
+    """Try the real Ookla CLI first, then speedtest-cli, and return result dict.
+
+    The pip package `speedtest-cli` installs its own console scripts named
+    `speedtest` AND `speedtest-cli` — both are the same single-threaded tool,
+    not the official multi-threaded Ookla client, and it noticeably
+    under-reports on fast connections (a single HTTP stream can't saturate a
+    real link the way Ookla's parallel-connection client does). The genuine
+    binary is installed separately at this exact path specifically so PATH
+    lookups can't accidentally resolve back to the pip version.
+    """
+    for cmd in (
+        ["/usr/local/bin/speedtest-ookla", "--format=json", "--accept-license", "--accept-gdpr"],
+        ["speedtest", "--format=json"],   # in case a real Ookla install ever lands on PATH
+        ["speedtest", "--json"],
+        ["speedtest-cli", "--json"],
+    ):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if r.returncode == 0 and r.stdout.strip():
+                data = json.loads(r.stdout)
+                # Ookla CLI nests under "download"/"upload" as dicts
+                if isinstance(data.get("download"), dict):
+                    dl = data["download"].get("bandwidth", 0) * 8 / 1_000_000
+                    ul = data["upload"].get("bandwidth", 0) * 8 / 1_000_000
+                    pg = data.get("ping", {}).get("latency", 0)
+                    srv_name = data.get("server", {}).get("name", "?")
+                    srv_loc  = data.get("server", {}).get("location", "?")
+                    srv = f"{srv_name}, {srv_loc}"
+                else:
+                    dl  = data.get("download", 0) / 1_000_000
+                    ul  = data.get("upload",   0) / 1_000_000
+                    pg  = data.get("ping",     0)
+                    srv_d = data.get("server", {})
+                    srv = f"{srv_d.get('name','?')}, {srv_d.get('country','?')}"
+                return {
+                    "download_mbps": round(dl, 2),
+                    "upload_mbps":   round(ul, 2),
+                    "ping_ms":       round(float(pg), 1),
+                    "server":        srv,
+                }
+        except Exception:
+            pass
+    return None
+
+
 @app.route("/api/speedtest", methods=["POST"])
 @login_required
 def api_speedtest():
     """Run a speed test and return download/upload/ping results."""
-    if not SPEEDTEST_OK:
-        return jsonify({"error": "speedtest-cli not installed — run install_deps.py"}), 503
-    try:
-        st = _speedtest_mod.Speedtest()
-        st.get_best_server()
-        download = st.download() / 1_000_000   # bits → Mbps
-        upload   = st.upload()   / 1_000_000
-        ping     = st.results.ping
-        srv      = st.results.server
-        server   = f"{srv.get('name','?')}, {srv.get('country','?')}"
-        return jsonify({
-            "download_mbps": round(download, 2),
-            "upload_mbps":   round(upload,   2),
-            "ping_ms":       round(ping,      1),
-            "server":        server,
-        })
-    except Exception as e:
-        log_event(f"Speed test error: {e}", "ERROR")
-        return jsonify({"error": str(e)}), 500
+    result = None
+    err_msg = ""
+
+    # Try the real (multi-threaded, accurate) Ookla CLI first — the Python
+    # speedtest-cli module below is single-threaded and reliably under-reports
+    # on fast connections, so it's now only a last-resort fallback rather than
+    # the default. See _speedtest_via_cli()'s docstring for why.
+    result = _speedtest_via_cli()
+
+    if result is None and SPEEDTEST_OK:
+        try:
+            st = _speedtest_mod.Speedtest(secure=True)
+            st.get_best_server()
+            download = st.download() / 1_000_000
+            upload   = st.upload()   / 1_000_000
+            ping     = st.results.ping
+            srv      = st.results.server
+            result = {
+                "download_mbps": round(download, 2),
+                "upload_mbps":   round(upload,   2),
+                "ping_ms":       round(ping,      1),
+                "server":        f"{srv.get('name','?')}, {srv.get('country','?')}",
+            }
+        except Exception as e:
+            err_msg = str(e)
+            log_event(f"CLI speedtest unavailable, speedtest-cli module also failed ({e})", "WARN")
+
+    if result is None:
+        msg = f"Speed test failed — {err_msg}. Install speedtest-cli: pip install speedtest-cli  or  apt install speedtest-cli"
+        log_event(msg, "ERROR")
+        return jsonify({"error": msg}), 503
+
+    global last_speedtest
+    last_speedtest = {
+        "down":   result["download_mbps"],
+        "up":     result["upload_mbps"],
+        "ping":   result["ping_ms"],
+        "server": result["server"],
+        "ts":     datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    speedtest_history.append(last_speedtest)
+    del speedtest_history[:-SPEEDTEST_HISTORY_MAX]
+    _save_speedtest_history()
+    return jsonify(result)
 
 
 # ─── Live Ping ───────────────────────────────────────────────────────────────

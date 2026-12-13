@@ -8,6 +8,7 @@ Reconstructed from the original development history (March - June 2026).
 - Web alerts: **ntfy** push notifications (ntfy.sh or your own server) next to SMS, email, Discord and Slack, with a test button under Setup > Notifications.
 - Web cards: **Trace** (traceroute) and **NS** (DNS lookup) buttons. The lookup falls back to Python when `nslookup` is not installed; the Docker image now includes `traceroute`.
 - Web console layout: three columns (navigation, servers, activity panel), one wide row per server, and a header **health pill** that names the servers that are down. New About box. The RustDesk button appears only when a RustDesk ID is set, and App Settings can switch the RDP button from an `.rdp` download to an `rdp://` link. Saving App Settings no longer drops settings the dialog does not show.
+- Web speed test: results are kept (last 48, in `noc_speedtest.json`) and shown in a new **Internet** panel with a small trend graph. The official Ookla CLI is used when it is installed, because `speedtest-cli` reads low on fast lines.
 
 ## Web 5.13.0 - 2026-12-01
 - Docker: a `Dockerfile` and `docker-compose.yml` (data kept in the `noc-data` volume), with a CI job that builds the image and checks the login page.
