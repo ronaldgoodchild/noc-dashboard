@@ -4,6 +4,10 @@ Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
 
+## Web 5.17.0 - 2026-12-13
+- Web **low-disk and high-load alerts** by ntfy, SMS, email, Discord and Slack: one message when a disk passes the limit (90% full) or a server's CPU or RAM stays over 90% for 10 minutes, and one when it is over. No repeats, also not after a restart. Limits are in App Settings (0 = off); switch the messages on or off under Notifications > Alert Triggers. They are on by default if you already have alerts set up.
+- Web: busy servers also show in the pop-up and in the red list on the console.
+
 ## Web 5.16.0 - 2026-12-13
 - Web **saved history**: outages, uptime and average CPU / RAM are kept for 30 days in `noc_history.db` and survive a restart. The Overview uptime strips show the last 5 hours, 24 hours, 7 days or 30 days, and the CPU & RAM graph can switch between every server now and the average over time.
 - Web: the uptime on the cards and in the reports covers up to 30 days instead of starting again at every restart, and each server report lists its recent outages. Time in maintenance is not counted.

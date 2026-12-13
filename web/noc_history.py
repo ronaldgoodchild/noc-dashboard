@@ -23,6 +23,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS load (ts INTEGER PRIMARY KEY, cpu REAL, cpu_n INTEGER, ram REAL, ram_n INTEGER);
 CREATE TABLE IF NOT EXISTS checks (day INTEGER, ip TEXT, up INTEGER, total INTEGER, PRIMARY KEY (day, ip));
 CREATE TABLE IF NOT EXISTS outages (id INTEGER PRIMARY KEY, ip TEXT, name TEXT, start REAL, last REAL, open INTEGER);
+CREATE TABLE IF NOT EXISTS alerted (id TEXT PRIMARY KEY, name TEXT);
 CREATE INDEX IF NOT EXISTS outages_last ON outages (last);
 """
 
@@ -115,6 +116,16 @@ class History:
     def open_outages(self):
         """{ip: start time} of servers that were down at the last scan."""
         return self._run(lambda db: dict(db.execute("SELECT ip, start FROM outages WHERE open=1")), {})
+
+    def alerted(self):
+        """{problem id: name} of low-disk and high-load alerts that were sent and are not over yet."""
+        return self._run(lambda db: dict(db.execute("SELECT id, name FROM alerted")), {})
+
+    def save_alerted(self, alerted):
+        def work(db):
+            db.execute("DELETE FROM alerted")
+            db.executemany("INSERT INTO alerted VALUES (?,?)", list(alerted.items()))
+        self._run(work, None)
 
     def outages(self, ip, limit=20):
         """The newest outages of one server."""
