@@ -23,7 +23,8 @@ Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processe
 |---|---|
 | ![Pop-up when a server goes down](docs/screenshots/web-popup.png)<br>*Pop-up for outages and full disks* | ![Problems in red at the top of the console](docs/screenshots/web-attention.png)<br>*Problems go to the top in red* |
 | ![Console with all groups open](docs/screenshots/web-console.png)<br>*The server console* | ![CPU, RAM, disks and containers of one server](docs/screenshots/web-details.png)<br>*Live details of one server (Glances)* |
-| ![Report of one server with its outages](docs/screenshots/web-report.png)<br>*Server report with recent outages* | ![Desktop edition with the shares of a server](docs/screenshots/desktop.png)<br>*Desktop edition: same screens, plus shares and mapped drives* |
+| ![Report of one server with its outages](docs/screenshots/web-report.png)<br>*Server report with recent outages* | ![Desktop edition: the Overview in its own window](docs/screenshots/desktop.png)<br>*Desktop edition: the same screens in their own window* |
+| ![Desktop edition: the shares of a server](docs/screenshots/desktop-shares.png)<br>*Desktop edition: open shares and map drives* | ![Desktop edition: first start](docs/screenshots/desktop-start.png)<br>*Desktop edition: connect to your NOC, or watch from this PC* |
 
 The pictures use made-up servers.
 
