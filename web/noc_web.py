@@ -43,7 +43,7 @@ from markupsafe import Markup
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.13.0"
+APP_VERSION = "5.14.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))

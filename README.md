@@ -7,7 +7,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
 | **Desktop** (v2.5.0) | [`desktop/`](desktop/) | Python + Tkinter, Windows | A wall-display PC or your admin workstation |
-| **Web** (v5.13.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
+| **Web** (v5.14.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
 
@@ -20,7 +20,10 @@ Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processe
 *Desktop edition (Tkinter) - sample targets*
 
 ![Web edition (Flask) - sample targets](docs/screenshots/web.png)
-*Web edition (Flask) - sample targets*
+*Web edition (Flask): the Overview page - sample targets*
+
+![Web edition console - sample targets](docs/screenshots/web-console.png)
+*Web edition (Flask): the server console - sample targets*
 
 ## Download (Windows desktop edition)
 
@@ -35,6 +38,9 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - Email, Discord, Slack and **ntfy** push alerts (web edition)
 - Multi-protocol server cards: SMB, RDP, SSH, FTP/FTPS, Telnet, HTTP/HTTPS, Plex, custom ports
 - Network share browser, saved credentials and one-click drive mapping (desktop)
+- **Overview page** (web): online / offline, average CPU and RAM, storage, response times and internet speed, with graphs over time
+- **Camera grid**, maintenance **calendar** and printable **reports** (web)
+- [Glances](https://github.com/nicolargo/glances) hosts: CPU, RAM, disks, containers and network in one click (web)
 - Sub-hosts (VMs, clusters, multi-service boxes) under one card, tags, filters, search
 - Maintenance mode with timed windows (alerts suppressed)
 - Built-in tools: port scanner, traceroute, nslookup, Wake-on-LAN
@@ -86,6 +92,11 @@ On first run the web app **generates a random admin password** and prints it in 
 **Cameras:** the 📹 button opens a camera grid; add cameras under *Manage cameras*. A camera can be a link that opens in a new tab, an embedded player page (for example [go2rtc](https://github.com/AlexxIT/go2rtc) `stream.html?src=NAME`, which also bridges RTSP and Nest cameras), an HLS `.m3u8` stream or an MJPEG / snapshot URL. Nothing streams until you click a tile, so battery cameras stay asleep. Camera URLs (including any login in them) are stored in plain text in `noc_cameras.json`.
 
 **Speed test:** `speedtest-cli` (installed with the requirements) uses a single connection and reads low on fast lines. For accurate numbers install the official [Ookla Speedtest CLI](https://www.speedtest.net/apps/cli) (check its licence first) as `speedtest` on the PATH or as `/usr/local/bin/speedtest-ookla`; the app uses it automatically.
+
+### Updating the web edition from 5.13 or older
+
+- The Overview is now the first page; the server console moved from `/` to `/console`.
+- A server whose chosen port is closed now counts as **down**, even if the machine still answers ping. Use a port that is always open, or remove the port to go by ping only.
 
 ## Security notes
 
