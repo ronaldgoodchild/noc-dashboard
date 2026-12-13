@@ -56,6 +56,7 @@ import platform
 import threading
 import secrets
 import socket
+import ipaddress
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -78,7 +79,10 @@ DEFAULT_SETTINGS = {
     "port":         9182,
     "host":         "0.0.0.0",
     "top_procs":    25,
-    "allow_ips":    [],          # empty = allow all; e.g. ["192.168.1.1","192.168.1.5"]
+    "allow_ips":    [],          # empty = allow all; e.g. ["192.168.1.1","192.168.1.0/24"]
+    "hide_boot":    True,        # Linux: skip /boot and /boot/efi partitions
+    "min_volume_gb": 5,          # Linux: skip volumes smaller than this (0 = keep all)
+    "dedupe_devices": True,      # Linux: collapse bind-mounts so each disk shows once
 }
 
 
@@ -175,13 +179,24 @@ def collect_info():
 
     # ── Disks ────────────────────────────────────────────────────────────────
     volumes = []
+    _is_windows = platform.system() == "Windows"
+    _hide_boot  = CFG.get("hide_boot", True)
+    _min_bytes  = float(CFG.get("min_volume_gb", 5) or 0) * 1024 ** 3
     for part in psutil.disk_partitions(all=False):
-        if platform.system() == "Windows" and (
+        if _is_windows and (
             "cdrom" in (part.opts or "") or part.fstype == ""
         ):
             continue
+        # Linux: skip boot/EFI and tiny system partitions so the dashboard's
+        # "free space" reflects real data volumes, not /boot/efi.
+        if not _is_windows:
+            mp = part.mountpoint
+            if _hide_boot and (mp == "/boot" or mp.startswith("/boot/")):
+                continue
         try:
             u = psutil.disk_usage(part.mountpoint)
+            if not _is_windows and _min_bytes and u.total < _min_bytes:
+                continue
             volumes.append({
                 "label":    part.mountpoint,
                 "device":   part.device,
@@ -193,6 +208,19 @@ def collect_info():
             })
         except (PermissionError, OSError):
             pass
+
+    # Linux appliances (e.g. ZimaOS) bind-mount the same filesystem under many
+    # paths. Collapse duplicates by device, keeping the shortest mountpoint, so
+    # each physical disk appears once. Biggest disks first.
+    if not _is_windows and CFG.get("dedupe_devices", True):
+        best = {}
+        for v in volumes:
+            dev = v.get("device") or v["label"]
+            rank = (v["label"].count("/"), len(v["label"]))
+            if dev not in best or rank < best[dev][0]:
+                best[dev] = (rank, v)
+        volumes = [v for _, v in sorted(best.values(),
+                                        key=lambda t: -t[1]["total_gb"])]
     d["volumes"] = volumes
 
     try:
@@ -320,9 +348,26 @@ class AgentHandler(BaseHTTPRequestHandler):
         self._send_json(code, {"error": msg})
 
     def _check_allowed(self):
-        if not CFG.get("allow_ips"):
+        allow = CFG.get("allow_ips")
+        if not allow:
             return True
-        return self.client_address[0] in CFG["allow_ips"]
+        ip = self.client_address[0]
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip in allow
+        for entry in allow:
+            entry = str(entry).strip()
+            try:
+                if "/" in entry:
+                    if addr in ipaddress.ip_network(entry, strict=False):
+                        return True
+                elif addr == ipaddress.ip_address(entry):
+                    return True
+            except ValueError:
+                if ip == entry:
+                    return True
+        return False
 
     def _check_key(self, params):
         return (params.get("key") or [""])[0] == CFG["api_key"]
