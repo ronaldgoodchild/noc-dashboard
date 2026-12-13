@@ -6,7 +6,7 @@ Comment on (or open) an issue first so we don't duplicate work.
 - [x] Add screenshots of both editions to the README (use sample data, no real IPs)
 - [x] Split `noc_web.py` (~5,000 lines with embedded HTML/JS) into templates + static files
 - [x] Add a tested `Dockerfile` / `docker-compose.yml` for the web edition
-- [ ] Add a `--port` / `--host` command-line option to the web app
+- [x] Add a `--port` / `--host` command-line option to the web app
 - [x] Unit tests for the ping/uptime logic
 
 ## Security
@@ -15,7 +15,8 @@ Comment on (or open) an issue first so we don't duplicate work.
 - [ ] Optional HTTPS / reverse-proxy guide; login rate limiting
 
 ## Features
-- [ ] More alert channels: ntfy, Telegram, Discord, Microsoft Teams, email
+- [x] Alert channels: SMS, email, Discord, Slack, ntfy
+- [ ] More alert channels: Telegram, Microsoft Teams
 - [ ] SNMP checks (UPS, switches, printers)
 - [ ] SSL certificate expiry checks
 - [ ] Historical charts stored in SQLite
