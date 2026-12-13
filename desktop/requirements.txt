@@ -1,0 +1,2 @@
+-r ../web/requirements.txt
+pywebview>=6.0        # the window (uses the Edge WebView2 that comes with Windows 10/11)

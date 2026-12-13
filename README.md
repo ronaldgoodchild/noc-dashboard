@@ -6,7 +6,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
-| **Desktop** (v2.5.0) | [`desktop/`](desktop/) | Python + Tkinter, Windows | A wall-display PC or your admin workstation |
+| **Desktop** (v3.0.0) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
 | **Web** (v5.17.1) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
@@ -23,13 +23,19 @@ Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processe
 |---|---|
 | ![Pop-up when a server goes down](docs/screenshots/web-popup.png)<br>*Pop-up for outages and full disks* | ![Problems in red at the top of the console](docs/screenshots/web-attention.png)<br>*Problems go to the top in red* |
 | ![Console with all groups open](docs/screenshots/web-console.png)<br>*The server console* | ![CPU, RAM, disks and containers of one server](docs/screenshots/web-details.png)<br>*Live details of one server (Glances)* |
-| ![Report of one server with its outages](docs/screenshots/web-report.png)<br>*Server report with recent outages* | ![Desktop edition (Tkinter)](docs/screenshots/desktop.png)<br>*Desktop edition (Tkinter)* |
+| ![Report of one server with its outages](docs/screenshots/web-report.png)<br>*Server report with recent outages* | ![Desktop edition with the shares of a server](docs/screenshots/desktop.png)<br>*Desktop edition: same screens, plus shares and mapped drives* |
 
-The web edition pictures use made-up servers.
+The pictures use made-up servers.
 
 ## Download (Windows desktop edition)
 
-Grab **NOC-Dashboard-2.5.0-win64.exe** from the [desktop 2.5.0 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/v2.5.0) - no Python needed. (The "Latest" release on GitHub is the web edition, which has no EXE.)
+Grab **NOC-Dashboard-3.0.0-win64.exe** from the [desktop 3.0.0 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/desktop-v3.0.0) - no Python needed. It uses the Edge WebView2 that comes with Windows 10 and 11.
+
+On the first start you choose:
+- **Connect to my NOC**: shows the web edition that already runs on your server or NAS, with the same servers, history and alerts.
+- **Watch from this PC**: this PC checks the servers itself while the program is open. It can bring over the server list of desktop 2.x (`noc_config.json`).
+
+Change it later with the **Desktop** button at the top. Its own data is in `%LOCALAPPDATA%\REGTeches\NOC Dashboard`.
 
 The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it. Verify the download against the `.sha256` file on the release (`certutil -hashfile <file> SHA256`), or run it from source as described below.
 
@@ -39,7 +45,7 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - **SMS alerts** through carrier email gateways (13+ carriers) - just a Gmail app password, no paid API
 - Email, Discord, Slack and **ntfy** push alerts (web edition)
 - Multi-protocol server cards: SMB, RDP, SSH, FTP/FTPS, Telnet, HTTP/HTTPS, Plex, custom ports
-- Network share browser, saved credentials and one-click drive mapping (desktop)
+- Open network shares, map drives, and start Remote Desktop, SSH, Telnet or FTP with one click; alarm sound when a server goes down (desktop)
 - **Overview page** (web): online / offline, average CPU and RAM, storage, response times and internet speed, with graphs over time
 - **Saved history** (web): uptime by group, outages and average load for the last 30 days, kept through restarts
 - **Low-disk and high-load alerts** (web) on your phone, by email, Discord or Slack, with limits you choose
@@ -49,7 +55,7 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - Sub-hosts (VMs, clusters, multi-service boxes) under one card, tags, filters, search
 - Maintenance mode with timed windows (alerts suppressed)
 - Built-in tools: port scanner, traceroute, nslookup, Wake-on-LAN
-- Remote system info (WMI, Synology DSM API, ZimaOS/CasaOS API), disk usage bars, HTML master report
+- Remote system info (Synology DSM API, ZimaOS/CasaOS API), disk usage bars, HTML master report
 - JSON config import/export and automatic backups
 - Dark theme designed for wall displays
 
@@ -59,9 +65,10 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 ```powershell
 git clone https://github.com/ronaldgoodchild/noc-dashboard.git
 cd noc-dashboard
-copy desktop\noc_config.example.json desktop\noc_config.json   # sample targets
-python desktop\noc_dashboard.py
+pip install -r desktop\requirements.txt
+python desktop\noc_desktop.py
 ```
+The old 2.5 program is still there as `desktop\noc_dashboard.py`. Build the EXE with `pip install pyinstaller` and `python desktop\build_exe.py`.
 
 **Web:**
 ```bash
@@ -110,7 +117,7 @@ On first run the web app **generates a random admin password** and prints it in 
 
 ## Launching other REGTeches tools
 
-The desktop app can launch [DriveMapper Pro](https://github.com/ronaldgoodchild/drivemapper-pro), [BackupPro](https://github.com/ronaldgoodchild/backuppro), [Tech Sentinel Monitor](https://github.com/ronaldgoodchild/tech-sentinel-monitor), [Technician's Toolkit](https://github.com/ronaldgoodchild/technicians-toolkit), [AppForge](https://github.com/ronaldgoodchild/appforge) and [Nmap Studio](https://github.com/ronaldgoodchild/cyberscan), [REGWinTool](https://github.com/ronaldgoodchild/regwintool) if you clone them next to this repo (or set `REGTECHES_TOOLS_DIR`).
+The old desktop program (`noc_dashboard.py`) can launch [DriveMapper Pro](https://github.com/ronaldgoodchild/drivemapper-pro), [BackupPro](https://github.com/ronaldgoodchild/backuppro), [Tech Sentinel Monitor](https://github.com/ronaldgoodchild/tech-sentinel-monitor), [Technician's Toolkit](https://github.com/ronaldgoodchild/technicians-toolkit), [AppForge](https://github.com/ronaldgoodchild/appforge) and [Nmap Studio](https://github.com/ronaldgoodchild/cyberscan), [REGWinTool](https://github.com/ronaldgoodchild/regwintool) if you clone them next to this repo (or set `REGTECHES_TOOLS_DIR`).
 
 ## Contributing
 
