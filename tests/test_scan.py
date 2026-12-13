@@ -17,7 +17,7 @@ class TestCheckPort(unittest.TestCase):
             srv.listen(1)
             online, ms = noc_web.check_port("127.0.0.1", srv.getsockname()[1], timeout=2)
         self.assertTrue(online)
-        self.assertGreaterEqual(ms, 1)
+        self.assertGreaterEqual(ms, 0.1)
 
     def test_closed_port_is_offline(self):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -32,20 +32,30 @@ class TestPingHost(unittest.TestCase):
     def _result(returncode, stdout=""):
         return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr="")
 
-    def test_parses_ms_from_output(self):
+    def test_parses_decimal_ms_from_output(self):
         out = "64 bytes from 10.0.0.1: icmp_seq=1 ttl=64 time=12.7 ms\n"
         with mock.patch("subprocess.run", return_value=self._result(0, out)):
-            self.assertEqual(noc_web.ping_host("10.0.0.1"), (True, 12))
+            self.assertEqual(noc_web.ping_host("10.0.0.1"), (True, 12.7))
 
-    def test_sub_millisecond_rounds_up_to_one(self):
+    def test_sub_millisecond_has_a_floor(self):
         out = "64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.04 ms\n"
         with mock.patch("subprocess.run", return_value=self._result(0, out)):
-            self.assertEqual(noc_web.ping_host("127.0.0.1"), (True, 1))
+            self.assertEqual(noc_web.ping_host("127.0.0.1"), (True, 0.1))
 
     def test_success_without_time_field_is_online(self):
         with mock.patch.object(noc_web.sys, "platform", "linux"), \
                 mock.patch("subprocess.run", return_value=self._result(0, "reply received\n")):
-            self.assertEqual(noc_web.ping_host("10.0.0.1"), (True, 1))
+            self.assertEqual(noc_web.ping_host("10.0.0.1"), (True, 0.1))
+
+    def test_blocked_icmp_is_logged_once(self):
+        blocked = subprocess.CompletedProcess(args=[], returncode=2, stdout="",
+                                              stderr="ping: socket: Operation not permitted")
+        with mock.patch("subprocess.run", return_value=blocked), \
+                mock.patch.object(noc_web, "_icmp_warned", False), \
+                mock.patch.object(noc_web, "log_event") as log:
+            self.assertEqual(noc_web.ping_host("10.0.0.1"), (False, 0))
+            noc_web.ping_host("10.0.0.1")
+        log.assert_called_once()
 
     def test_nonzero_exit_is_offline(self):
         with mock.patch("subprocess.run", return_value=self._result(1)):
@@ -136,7 +146,21 @@ class TestScanUptime(unittest.TestCase):
             self._scan(True)
         self.assertEqual(len(noc_web.ping_history[self.KEY]), noc_web.HISTORY_SIZE)
 
-    def test_status_updated_and_icmp_fallback_used(self):
+    def test_closed_chosen_port_is_offline_even_if_host_answers_ping(self):
+        with mock.patch.object(noc_web, "check_port", return_value=(False, 0)), \
+                mock.patch.object(noc_web, "ping_host", return_value=(True, 3)) as ping:
+            noc_web.do_scan()
+        ping.assert_not_called()
+        self.assertFalse(noc_web.node_statuses[self.KEY]["online"])
+
+    def test_sub_ms_tcp_check_uses_ping_round_trip(self):
+        with mock.patch.object(noc_web, "check_port", return_value=(True, 0.4)), \
+                mock.patch.object(noc_web, "ping_host", return_value=(True, 2.6)):
+            noc_web.do_scan()
+        self.assertEqual(noc_web.node_statuses[self.KEY]["ms"], 2.6)
+
+    def test_icmp_fallback_used_when_no_port_is_set(self):
+        noc_web.nodes = [{"name": "Test", "ip": self.KEY, "connections": []}]
         with mock.patch.object(noc_web, "check_port", return_value=(False, 0)), \
                 mock.patch.object(noc_web, "ping_host", return_value=(True, 3)) as ping:
             noc_web.do_scan()
