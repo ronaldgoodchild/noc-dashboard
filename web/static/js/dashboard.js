@@ -64,55 +64,34 @@ async function forceRefresh() {
 
 // ─── Render Summary ──────────────────────────────────────────────────────
 function renderSummary() {
-    const s = state.summary;
-    const active = s.total - s.maintenance;
-    const offline = active - s.online;
+    const s = state.summary || {};
+    const active  = (s.total || 0) - (s.maintenance || 0);
+    const offline = active - (s.online || 0);
+    const health  = offline <= 0 ? 'good' : (s.online > 0 ? 'warn' : 'bad');
 
-    const onlineEl  = document.getElementById('hstat-online');
-    const offlineEl = document.getElementById('hstat-offline');
-    const maintEl   = document.getElementById('hstat-maint');
-
-    if (onlineEl) {
-        onlineEl.textContent = `${s.online}/${active}`;
-        onlineEl.style.color = s.online === active ? 'var(--green)' : (s.online > 0 ? 'var(--yellow)' : 'var(--red)');
+    // Header pill: overall health, naming the servers that are down (up to 3, then "+N more";
+    // full list in the tooltip) so they are easy to find
+    const pill = document.getElementById('healthPill');
+    const pillTxt = document.getElementById('healthPillText');
+    if (pill) {
+        pill.classList.remove('good', 'warn', 'bad');
+        pill.classList.add(health);
+        const downNames = (state.nodes || []).filter(n => n.online === false && !n.in_maintenance).map(n => n.name);
+        const shown = downNames.slice(0, 3).join(', ') + (downNames.length > 3 ? ` +${downNames.length - 3} more` : '');
+        pillTxt.textContent = health === 'good'
+            ? 'All systems operational'
+            : (health === 'warn' ? `${offline} server${offline === 1 ? '' : 's'} down` + (shown ? ': ' + shown : '') : 'All servers down');
+        pill.title = `${s.online || 0}/${active} online, ${s.maintenance || 0} in maintenance`
+            + (downNames.length ? '\nDown: ' + downNames.join(', ') : '');
     }
-    if (offlineEl) {
-        offlineEl.textContent = offline;
-        offlineEl.style.color = offline === 0 ? 'var(--green)' : (offline < active ? 'var(--yellow)' : 'var(--red)');
-    }
-
-    // Name the servers that are down (up to 3, then "+N more"; full list in the tooltip) so they are easy to find
-    const downEl = document.getElementById('hstat-offline-names');
-    if (downEl) {
-        const downNames = (state.nodes || [])
-            .filter(n => n.online === false && !n.in_maintenance)
-            .map(n => n.name);
-        if (downNames.length) {
-            const extra = downNames.length > 3 ? ` +${downNames.length - 3} more` : '';
-            downEl.textContent = downNames.slice(0, 3).join(', ') + extra;
-            downEl.title = 'Down: ' + downNames.join(', ');
-            downEl.hidden = false;
-        } else {
-            downEl.textContent = '';
-            downEl.title = '';
-            downEl.hidden = true;
-        }
-    }
-    if (maintEl) {
-        maintEl.textContent = s.maintenance || 0;
-        maintEl.style.color = s.maintenance > 0 ? 'var(--accent)' : '#4a5568';
-    }
-
-    // Status-aware header glow
     const header = document.getElementById('mainHeader');
     if (header) {
         header.classList.remove('health-good', 'health-warn', 'health-bad');
-        if (s.online === active)    header.classList.add('health-good');
-        else if (s.online > 0)      header.classList.add('health-warn');
-        else                        header.classList.add('health-bad');
+        header.classList.add('health-' + health);
     }
 
-    document.getElementById('lastCheck').textContent = `Last: ${s.last_scan || 'never'}`;
+    const lc = document.getElementById('lastCheck');
+    if (lc) lc.textContent = `Last: ${s.last_scan || 'never'}`;
 }
 
 // ─── Render Log ──────────────────────────────────────────────────────────
@@ -126,10 +105,6 @@ function renderLog() {
 
 function clearLogDisplay() {
     document.getElementById('logEntries').innerHTML = '<div style="color:var(--text-dim);padding:1rem;">Log cleared (display only)</div>';
-}
-
-function toggleLog() {
-    document.getElementById('logPanel').classList.toggle('collapsed');
 }
 
 // ─── Group constants ─────────────────────────────────────────────────────
@@ -272,6 +247,7 @@ function setFilter(type, value) {
 }
 
 function toggleSidebar() { document.getElementById('sidebar').classList.toggle('collapsed'); }
+function toggleRail()    { document.getElementById('rightRail').classList.toggle('collapsed'); }
 
 // ─── Mini Card ────────────────────────────────────────────────────────────
 function renderMiniCard(n) {
@@ -344,9 +320,9 @@ function renderMiniCard(n) {
     const sshBtn  = sshConn
         ? `<a href="ssh://${escHtml(n.ip)}:${sshConn.port}" class="btn btn-sm btn-outline" style="text-decoration:none;" title="Open SSH session">🖲️ SSH</a>`
         : '';
-    const rdpBtn  = rdpConn
-        ? `<button class="btn btn-sm btn-outline" onclick="downloadRdp('${escHtml(n.ip)}')" title="Download RDP file">🖥️ RDP</button>`
-        : '';
+    const rdpBtn  = !rdpConn ? '' : RDP_LINK
+        ? `<a href="rdp://${escHtml(n.ip.split(':')[0])}:${escHtml(String(rdpConn.port))}" class="btn btn-sm btn-outline" style="text-decoration:none;" title="Open Remote Desktop">🖥️ RDP</a>`
+        : `<button class="btn btn-sm btn-outline" onclick="downloadRdp('${escHtml(n.ip)}')" title="Download RDP file">🖥️ RDP</button>`;
 
     // Sparkline (shown when data is available)
     const sparkHtml = (n.sparkline && n.sparkline.length > 3)
@@ -363,11 +339,13 @@ function renderMiniCard(n) {
     // Copy-IP + Ping + Favorite buttons
     const copyBtn = `<button class="btn btn-sm btn-outline" onclick="copyToClipboard('${escHtml(n.ip)}',this)" title="Copy IP">📋</button>`;
     const pingBtn = `<button class="btn btn-sm btn-outline" onclick="livePing('${escHtml(n.ip)}')" title="Live Ping">📡 Ping</button>`;
-    const favBtn  = `<span class="mini-fav" onclick="toggleFavorite('${escHtml(n.ip)}')" title="${n.favorite ? 'Unstar' : 'Star this server'}">${n.favorite ? '⭐' : '☆'}</span>`;
+    const favBtn  = `<span class="mini-fav" onclick="event.stopPropagation();toggleFavorite('${escHtml(n.ip)}')" title="${n.favorite ? 'Unstar' : 'Star this server'}">${n.favorite ? '⭐' : '☆'}</span>`;
 
-    // RustDesk button — always shown, uses rustdesk_id if set else falls back to IP
-    const rdTarget  = n.rustdesk_id || n.ip.split(':')[0];
-    const rustdeskBtn = `<button class="btn btn-sm btn-rustdesk" onclick="launchRustDesk('${escHtml(rdTarget)}','${escHtml(n.name)}')" title="Open in RustDesk → ${escHtml(rdTarget)}">🖥 RustDesk</button>`;
+    // RustDesk button — only shown when a RustDesk ID is configured (like SSH)
+    const rdTarget  = (n.rustdesk_id || '').trim();
+    const rustdeskBtn = rdTarget
+        ? `<button class="btn btn-sm btn-rustdesk" onclick="launchRustDesk('${escHtml(rdTarget)}','${escHtml(n.name)}')" title="Open in RustDesk → ${escHtml(rdTarget)}">🖥 RustDesk</button>`
+        : '';
 
     // Power control — only for noc-agent tagged servers
     const hasAgent  = (n.tags||[]).some(t => t.toLowerCase() === 'noc-agent');
@@ -414,13 +392,13 @@ function renderMiniCard(n) {
 
         <div class="mini-footer">
             ${manageBtn}
+            ${sysMon}
+            ${pingBtn}
             ${wolBtn}
             ${sshBtn}
             ${rdpBtn}
             ${rustdeskBtn}
-            ${sysMon}
             ${powerBtn}
-            ${pingBtn}
             <button class="btn btn-sm btn-outline" onclick="showPortScan('${escHtml(n.ip)}')">🔍 Ports</button>
             <button class="btn btn-sm btn-outline" onclick="showTraceroute('${escHtml(n.ip)}')">🗺️ Trace</button>
             <button class="btn btn-sm btn-outline" onclick="showNslookup('${escHtml(n.ip)}')">🌐 NS</button>
@@ -1770,6 +1748,12 @@ async function showAppSettings() {
                 <input id="s_ping_timeout" type="number" min="1" max="30" value="${s.ping_timeout||2}"></div>
         </div>
 
+        <div class="form-row"><label>RDP Button</label>
+            <select id="s_rdp_button">
+                <option value="file"${s.rdp_button === 'link' ? '' : ' selected'}>Download an .rdp file (works everywhere)</option>
+                <option value="link"${s.rdp_button === 'link' ? ' selected' : ''}>Open an rdp:// link (needs an RDP app registered for links)</option>
+            </select></div>
+
         <hr style="border-color:var(--card-border);margin:0.6rem 0;">
         <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Flask Secret Key</div>
         <div class="form-row">
@@ -1790,6 +1774,7 @@ async function saveAppSettings() {
         scan_interval: parseInt(document.getElementById('s_scan_interval').value) || 30,
         ping_timeout:  parseInt(document.getElementById('s_ping_timeout').value) || 2,
         port:          parseInt(document.getElementById('s_port').value) || 8082,
+        rdp_button:    document.getElementById('s_rdp_button').value,
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }
     if (!data.auth_user) { toast('❌ Username cannot be empty', 'danger'); return; }
@@ -1797,6 +1782,42 @@ async function saveAppSettings() {
     await api('/api/settings', { method: 'POST', body: JSON.stringify(data) });
     closeModal();
     toast('✅ Settings saved! Restart noc_web.py to apply name / login / port changes.', 'success');
+}
+
+// ─── About ───────────────────────────────────────────────────────────────────
+function showAbout() {
+    const features = [
+        '🖥️  Multi-protocol node monitoring (TCP port check)',
+        '📡  Real-time ping with history sparklines',
+        '📈  Uptime tracking & percentage per node',
+        '🔔  SMS, Email, Discord, Slack & ntfy alerts',
+        '🗓️  Maintenance mode with timed windows',
+        '🔍  Port scanning & network diagnostics',
+        '🗺️  Traceroute & NSLookup built-in',
+        '🔭  Network subnet discovery',
+        '📊  System info — CPU, RAM, disk (Synology, ZimaOS, agents)',
+        '⚡  Wake-on-LAN & remote power control',
+        '🖥️  RDP file generation & RustDesk integration',
+        '🚀  Internet speed test',
+        '💾  Auto zip backups & restore',
+        '📦  JSON config import / export',
+        '🏷️  Tags, groups, search & filter',
+        '⭐  Favorites / starred servers',
+        '🔐  Web login with session auth',
+    ];
+    const html = `
+        <div style="text-align:center;padding:0.5rem 0 1rem;">
+            <div style="font-size:2.5rem;">🖥️</div>
+            <div style="font-size:1.2rem;font-weight:700;color:var(--accent);margin-top:0.25rem;">REGTeches NOC Web Dashboard</div>
+            <div style="font-size:0.8rem;color:var(--text-dim);margin-top:0.2rem;">Version ${escHtml(APP_VERSION)}</div>
+            <div style="font-size:0.75rem;color:var(--purple);margin-top:0.2rem;">Developed by Ronald Goodchild</div>
+        </div>
+        <hr style="border-color:var(--card-border);margin:0.75rem 0;">
+        <div style="font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem;text-transform:uppercase;letter-spacing:0.06em;">Features</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.25rem 1rem;font-size:0.78rem;">
+            ${features.map(f => `<div style="padding:2px 0;">${f}</div>`).join('')}
+        </div>`;
+    openModal('ℹ️ About', html, []);
 }
 
 // ─── Traceroute ──────────────────────────────────────────────────────────────

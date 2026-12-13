@@ -12,6 +12,7 @@ working. To run them locally:
 """
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -146,11 +147,24 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(nav).to_contain_text("Servers")
         expect(nav).to_contain_text("Network")
 
-        # Wait for a scan to finish (1 of 2 up), then the header names only the down server
-        expect(self.page.locator("#hstat-online")).to_have_text("1/2", timeout=45000)
-        down = self.page.locator("#hstat-offline-names")
-        expect(down).to_be_visible()
-        expect(down).to_have_text("Ghost Router")
+        # Wait for a scan to finish (1 of 2 up), then the pill names only the down server
+        pill = self.page.locator("#healthPillText")
+        expect(pill).to_have_text("1 server down: Ghost Router", timeout=45000)
+        self.assertIn("1/2 online", self.page.locator("#healthPill").get_attribute("title"))
+        self.assertEqual(self.js_errors, [])
+
+    def test_side_panels_about_and_rustdesk_button(self):
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        expect(self.page.locator(".mini-card")).to_have_count(2)
+        # RustDesk needs an ID; neither test server has one
+        expect(self.page.locator(".btn-rustdesk")).to_have_count(0)
+        for button, panel in (("\U0001F4CA Panel", "#rightRail"), ("☰", "#sidebar")):
+            self.page.get_by_role("button", name=button).click()
+            expect(self.page.locator(panel)).to_have_class(re.compile("collapsed"))
+        self.page.get_by_role("button", name="Setup").click()
+        self.page.get_by_role("button", name="About").click()
+        expect(self.page.locator(".modal-body")).to_contain_text("Version ")
         self.assertEqual(self.js_errors, [])
 
     def test_overview_page_kpis_and_charts(self):

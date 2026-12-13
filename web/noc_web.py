@@ -1599,7 +1599,8 @@ def logout():
 @app.route("/")
 @login_required
 def dashboard():
-    return render_template("dashboard.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL)
+    return render_template("dashboard.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL,
+                           rdp_link=_cfg.get("rdp_button") == "link")
 
 
 @app.route("/overview")
@@ -2439,8 +2440,11 @@ def api_settings():
                 except (ValueError, TypeError):
                     pass
         try:
+            # Keep settings the dialog does not show instead of dropping them
+            data = {**_load_app_settings(), **data}
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
+            _cfg.update(data)
             # apply runtime-safe values immediately (no restart needed)
             SCAN_INTERVAL = data.get("scan_interval", SCAN_INTERVAL)
             PING_TIMEOUT  = data.get("ping_timeout",  PING_TIMEOUT)
@@ -2462,6 +2466,7 @@ def api_settings():
     cfg.setdefault("secret_key",    SECRET_KEY)
     cfg.setdefault("scan_interval", SCAN_INTERVAL)
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
+    cfg.setdefault("rdp_button",    "file")
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
     return jsonify(cfg)
 

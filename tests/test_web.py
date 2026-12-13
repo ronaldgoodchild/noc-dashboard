@@ -1,6 +1,9 @@
+import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 # Ensure web module can be imported
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web")))
@@ -83,6 +86,29 @@ class TestNocWebTemplatesAndStatic(unittest.TestCase):
         js_dash_resp = self.client.get("/static/js/dashboard.js")
         self.assertEqual(js_dash_resp.status_code, 200)
         self.assertIn("fetchStatus", js_dash_resp.get_data(as_text=True))
+
+
+class TestSettings(unittest.TestCase):
+    """Saving App Settings must not drop keys the dialog does not show."""
+
+    def test_unknown_keys_survive_and_rdp_mode_reaches_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "noc_settings.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"auth_user": "u", "custom_key": {"a": 1}}, f)
+            client = noc_web.app.test_client()
+            with client.session_transaction() as sess:
+                sess["logged_in"] = True
+            with mock.patch.object(noc_web, "SETTINGS_FILE", path), \
+                    mock.patch.dict(noc_web._cfg), mock.patch.object(noc_web, "log_event"), \
+                    mock.patch.object(noc_web, "SCAN_INTERVAL", 30), mock.patch.object(noc_web, "PING_TIMEOUT", 2):
+                self.assertEqual(client.get("/api/settings").get_json()["rdp_button"], "file")
+                self.assertTrue(client.post("/api/settings", json={"rdp_button": "link"}).get_json()["ok"])
+                self.assertIn("const RDP_LINK = true", client.get("/").get_data(as_text=True))
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+        self.assertEqual(saved["custom_key"], {"a": 1})
+        self.assertEqual(saved["rdp_button"], "link")
 
 
 class TestOverview(unittest.TestCase):

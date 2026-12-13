@@ -7,6 +7,7 @@ Reconstructed from the original development history (March - June 2026).
 - Web scan: a server whose chosen port is closed is now shown as **down** even if it still answers ping (ping decides only when no port is set). Response times keep one decimal, fast LAN checks use the real ping round trip, and a blocked ping (container without `NET_RAW`) is reported instead of looking like a dead host.
 - Web alerts: **ntfy** push notifications (ntfy.sh or your own server) next to SMS, email, Discord and Slack, with a test button under Setup > Notifications.
 - Web cards: **Trace** (traceroute) and **NS** (DNS lookup) buttons. The lookup falls back to Python when `nslookup` is not installed; the Docker image now includes `traceroute`.
+- Web console layout: three columns (navigation, servers, activity panel), one wide row per server, and a header **health pill** that names the servers that are down. New About box. The RustDesk button appears only when a RustDesk ID is set, and App Settings can switch the RDP button from an `.rdp` download to an `rdp://` link. Saving App Settings no longer drops settings the dialog does not show.
 
 ## Web 5.13.0 - 2026-12-01
 - Docker: a `Dockerfile` and `docker-compose.yml` (data kept in the `noc-data` volume), with a CI job that builds the image and checks the login page.
