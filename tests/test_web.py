@@ -118,8 +118,7 @@ class TestOverview(unittest.TestCase):
     def setUp(self):
         noc_web.app.config["TESTING"] = True
         self.client = noc_web.app.test_client()
-        self._saved = (noc_web.nodes, noc_web.node_statuses, set(noc_web.maintenance_ips),
-                       list(noc_web.metrics_history))
+        self._saved = (noc_web.nodes, noc_web.node_statuses, set(noc_web.maintenance_ips))
         noc_web.nodes = [
             {"name": "A", "ip": "192.0.2.1", "group": "Servers"},
             {"name": "B", "ip": "192.0.2.2", "group": "Servers"},
@@ -133,7 +132,6 @@ class TestOverview(unittest.TestCase):
             "192.0.2.4": {"online": False, "ms": 0},   # in maintenance below
         }
         noc_web.maintenance_ips = {"192.0.2.4"}
-        noc_web.metrics_history.clear()
         p = mock.patch.dict(noc_web.service_info, {
             "192.0.2.1": {"type": "noc-agent", "cpu_pct": 10.0, "ram_pct": 40, "volumes": [
                 {"label": "C:", "used_pct": 55.0, "free_gb": 45.0, "total_gb": 100.0}, {"label": "no numbers"}]},
@@ -149,15 +147,13 @@ class TestOverview(unittest.TestCase):
     def tearDown(self):
         noc_web.nodes, noc_web.node_statuses = self._saved[0], self._saved[1]
         noc_web.maintenance_ips = self._saved[2]
-        noc_web.metrics_history.clear()
-        noc_web.metrics_history.extend(self._saved[3])
 
     def _login(self):
         resp = self.client.post("/login", data={"username": noc_web.AUTH_USER, "password": noc_web.AUTH_PASS})
         self.assertEqual(resp.status_code, 302)
 
     def test_overview_requires_login(self):
-        for path in ("/", "/console", "/overview", "/api/overview"):
+        for path in ("/", "/console", "/overview", "/api/overview", "/api/history"):
             resp = self.client.get(path)
             self.assertEqual(resp.status_code, 302, path)
             self.assertIn("/login", resp.headers["Location"])
@@ -185,26 +181,36 @@ class TestOverview(unittest.TestCase):
             st["online"], st["ms"] = True, 5
         self.assertEqual(noc_web._compute_overview()["health"], "good")
 
-    def test_record_metrics_snapshot_appends_a_point(self):
-        noc_web._record_metrics_snapshot()
-        self.assertEqual(len(noc_web.metrics_history), 1)
-        point = noc_web.metrics_history[-1]
-        self.assertEqual((point["online"], point["offline"], point["total"]), (2, 1, 4))
-        self.assertIn("ts", point)
-        self.assertEqual((point["cpu_avg"], point["ram_avg"]), (20, 50))
-        self.assertEqual(point["down"], [["Network", "C"]])          # not D, which is in maintenance
+    def test_history_is_saved_and_picked_up_again(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(noc_web, "HISTORY_FILE", os.path.join(tmp, "h.db")), \
+                mock.patch.object(noc_web, "saved_history", None), \
+                mock.patch.object(noc_web, "down_since", {}), mock.patch.object(noc_web, "uptime_data", {}):
+            noc_web._start_history()
+            noc_web._record_history()
+            self.assertEqual(noc_web.uptime_data["192.0.2.3"], {"up": 0, "total": 1})
+            self.assertNotIn("192.0.2.4", noc_web.uptime_data)                  # in maintenance: not counted
+            noc_web.uptime_data.clear()
+            noc_web._start_history()                                            # a restart
+            self.assertEqual(noc_web.uptime_data["192.0.2.1"], {"up": 1, "total": 1})
+            self.assertEqual(list(noc_web.down_since), ["192.0.2.3"])
+            with self.client:
+                self._login()
+                data = self.client.get("/api/history?range=24h").get_json()
+                self.assertEqual(self.client.get("/api/history?range=1y").status_code, 400)
+                self.assertIn("still down", self.client.get("/report/192.0.2.3").get_data(as_text=True))
+            self.assertEqual([(g["name"], g["down"][-1]) for g in data["groups"]], [("Servers", []), ("Network", ["C"])])
+            self.assertEqual((data["cpu"][-1], data["ram"][-1]), (20, 50))
 
     def test_api_overview_payload(self):
-        noc_web._record_metrics_snapshot()
         with self.client:
             self._login()
             resp = self.client.get("/api/overview")
             self.assertEqual(resp.status_code, 200)
             data = resp.get_json()
-        self.assertEqual(set(data), {"summary", "metrics_history", "nodes", "hosts", "disks", "problems", "calendar"})
+        self.assertEqual(set(data), {"summary", "nodes", "hosts", "disks", "problems", "calendar"})
         self.assertEqual(data["summary"]["online"], 2)
         self.assertEqual(data["summary"]["health"], "warn")
-        self.assertEqual(len(data["metrics_history"]), 1)
         self.assertEqual([(d["name"], d["used_pct"]) for d in data["disks"]],     # fullest first
                          [("B · /data", 91.0), ("A · C:", 55.0)])
         by_name = {n["name"]: n for n in data["nodes"]}

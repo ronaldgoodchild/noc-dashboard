@@ -23,6 +23,7 @@ class WebCliTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.script = self.root / "noc_web.py"
         shutil.copyfile(APP, self.script)
+        shutil.copyfile(APP.with_name("noc_history.py"), self.root / "noc_history.py")
         # Synthetic credentials prevent import-time first-run generation. No user
         # settings or monitoring targets are loaded by these tests.
         (self.root / "noc_settings.json").write_text(json.dumps({
@@ -33,7 +34,8 @@ class WebCliTests(unittest.TestCase):
         self.child_env = {key: value for key, value in os.environ.items()
                           if key not in {"NOC_PORT", "NOC_DATA_DIR", "SECRET_KEY", "SCAN_INTERVAL"}}
         with patch.dict(os.environ, self.child_env, clear=True):
-            self.module = runpy.run_path(str(self.script))
+            with patch.object(sys, "path", [str(self.root), *sys.path]):
+                self.module = runpy.run_path(str(self.script))
         self.parse = self.module["_parse_bind_args"]
         self.globals = self.parse.__globals__
 
@@ -88,7 +90,7 @@ class WebCliTests(unittest.TestCase):
             if expected == 0:
                 self.assertIn("--host", result.stdout)
                 self.assertIn("--port", result.stdout)
-            self.assertEqual(set(p.name for p in self.root.iterdir()), {"noc_web.py"})
+            self.assertEqual({p.name for p in self.root.iterdir()} - {"__pycache__"}, {"noc_web.py", "noc_history.py"})
 
 
 if __name__ == "__main__":

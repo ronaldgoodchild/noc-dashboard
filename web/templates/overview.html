@@ -44,8 +44,8 @@
     <div class="empty" id="chartNote" style="padding:0;" hidden>The graphs need Chart.js from the jsDelivr CDN, which could not be loaded (offline?). The tiles still update.</div>
     <div class="charts">
         <div class="chart-card"><h2>🗂️ Servers by group</h2><div class="chart-box"><canvas id="chGroups"></canvas></div></div>
-        <div class="chart-card{% if not show_calendar %} chart-span2{% endif %}"><h2>🟩 Uptime by group <span class="h2-note" id="upNote"></span></h2><div class="chart-box up-box" id="upRows"></div></div>
-        <div class="chart-card"><h2>🖥 CPU &amp; RAM by server (%)</h2><div class="chart-box"><canvas id="chHosts"></canvas><div class="empty" id="hostEmpty" hidden>No server reports CPU and RAM yet<br><span style="font-size:0.7rem;">(NAS, Glances or noc-agent)</span></div></div></div>
+        <div class="chart-card{% if not show_calendar %} chart-span2{% endif %}"><h2>🟩 Uptime by group <span class="h2-note" id="upNote"></span><span class="seg" id="rangePick"><button data-range="5h">5 h</button><button data-range="24h">24 h</button><button data-range="7d">7 days</button><button data-range="30d">30 days</button></span></h2><div class="chart-box up-box" id="upRows"></div></div>
+        <div class="chart-card"><h2>🖥 CPU &amp; RAM (%)<span class="seg" id="loadPick"><button data-view="now" title="Every server right now">Now</button><button data-view="time" title="Average over time, same period as the uptime strips">Over time</button></span></h2><div class="chart-box"><canvas id="chHosts"></canvas><canvas id="chLoad" hidden></canvas><div class="empty" id="hostEmpty" hidden>No server reports CPU and RAM yet<br><span style="font-size:0.7rem;">(NAS, Glances or noc-agent)</span></div></div></div>
         {% if show_calendar %}
         <div class="chart-card">
             <h2>📅 <span id="calTitle">Calendar</span>

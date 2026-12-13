@@ -4,6 +4,10 @@ Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
 
+## Web 5.16.0 - 2026-12-13
+- Web **saved history**: outages, uptime and average CPU / RAM are kept for 30 days in `noc_history.db` and survive a restart. The Overview uptime strips show the last 5 hours, 24 hours, 7 days or 30 days, and the CPU & RAM graph can switch between every server now and the average over time.
+- Web: the uptime on the cards and in the reports covers up to 30 days instead of starting again at every restart, and each server report lists its recent outages. Time in maintenance is not counted.
+
 ## Web 5.15.0 - 2026-12-13
 - Web **pop-up** on both pages when a server is down (two failed checks in a row) or a disk is nearly full. "Got it" hides it until the problem is solved and comes back. The disk limit is in App Settings (90% by default, 0 turns it off).
 - Web console: groups start folded. A group with a server down opens by itself, moves to the top and shows only that server, with the whole line in red. A red **Needs attention** list above the groups names every problem; click one to go to it.

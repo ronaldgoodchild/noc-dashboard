@@ -151,26 +151,57 @@ function groupCounts(nodes){
     return map;
 }
 
+// ─── Saved history ────────────────────────────────────────────────────────
+const RANGE_NAMES={'5h':'the last 5 hours','24h':'the last 24 hours','7d':'the last 7 days','30d':'the last 30 days'};
+function remembered(key,allowed,fallback){ const v=localStorage.getItem(key); return allowed.includes(v)?v:fallback; }
+let histRange=remembered('noc_range',Object.keys(RANGE_NAMES),'24h');
+let loadView=remembered('noc_load_view',['now','time'],'now');
+let historyData=null;
+
+function blockTime(h,i,long){
+    const d=new Date((h.start+i*h.block_seconds)*1000), time=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    return (long||h.block_seconds>3600)?d.toLocaleDateString([],{month:'short',day:'numeric'})+' '+time:time;
+}
+
+async function loadHistory(){
+    const want=histRange;
+    try{
+        const r=await fetch('/api/history?range='+want); if(!r.ok) throw new Error('HTTP '+r.status);
+        const h=await r.json();
+        if(want===histRange) historyData=h;   // a slow answer for another period is dropped
+    }catch(e){ console.warn('history load failed',e); }
+}
+
 // One strip per group: each block is a slice of time, red when something in the group was down
-const UP_BLOCKS=48;
-function renderUptime(data){
-    const hist=data.metrics_history||[], size=Math.max(1,Math.ceil(hist.length/UP_BLOCKS));
-    const slices=[]; for(let end=hist.length;end>0;end-=size) slices.unshift(hist.slice(Math.max(0,end-size),end));
-    const blank='<i></i>'.repeat(UP_BLOCKS-slices.length);
-    document.getElementById('upNote').textContent=hist.length?'since '+hist[0].ts:'waiting for the first scan';
-    document.getElementById('upRows').innerHTML=[...groupCounts(data.nodes||[])].map(([g,c])=>{
-        let bad=0;
-        const blocks=slices.map(sl=>{
-            const down=new Set(); sl.forEach(h=>(h.down||[]).forEach(([gr,name])=>{ if(gr===g)down.add(name); }));
-            const span=sl[0].ts===sl[sl.length-1].ts?sl[0].ts:sl[0].ts+' to '+sl[sl.length-1].ts;
-            return '<i class="'+(down.size?'bad':'ok')+'" title="'+escAttr(span+' · '+(down.size?'Down: '+[...down].join(', '):'all up'))+'"></i>';
+function renderUptime(){
+    document.querySelectorAll('#rangePick button').forEach(b=>b.classList.toggle('on',b.dataset.range===histRange));
+    document.querySelectorAll('#loadPick button').forEach(b=>b.classList.toggle('on',b.dataset.view===loadView));
+    const h=historyData, nodes=(window._lastData||{}).nodes||[], counts=groupCounts(nodes);
+    if(!h) return;
+    const first=h.seen.indexOf(true);
+    document.getElementById('upNote').textContent=first<0?'waiting for the first scan':(first>0?'recorded since '+blockTime(h,first,true):'');
+    document.getElementById('upRows').innerHTML=h.groups.map(g=>{
+        const c=counts.get(g.name)||{down:0};
+        const blocks=g.down.map((names,i)=>{
+            const cls=names.length?'bad':(h.seen[i]?'ok':'');
+            const what=names.length?'Down: '+names.join(', '):(h.seen[i]?'all up':'not recorded');
+            return '<i class="'+cls+'" title="'+escAttr(blockTime(h,i,true)+' to '+blockTime(h,i+1,true)+' · '+what)+'"></i>';
         }).join('');
-        hist.forEach(h=>{ if((h.down||[]).some(([gr])=>gr===g))bad++; });
-        const pct=hist.length?Math.floor(1000*(hist.length-bad)/hist.length)/10:null;
-        const now=c.down?c.down+' down':'all up';
-        return '<div class="up-row"><span class="up-name" title="'+escAttr(g)+'">'+escHtml(g)+'</span><span class="up-blocks">'+blank+blocks+'</span><span class="up-pct" style="color:var('+(c.down?'--red':'--green')+')">'+(pct==null?'—':pct+'%')+'<small>'+now+'</small></span></div>';
+        const col=c.down?'--red':(g.uptime_pct==null||g.uptime_pct>=99?'--green':'--yellow');
+        return '<div class="up-row"><span class="up-name" title="'+escAttr(g.name)+'">'+escHtml(g.name)+'</span><span class="up-blocks">'+blocks+'</span><span class="up-pct" title="Average uptime of these servers over '+RANGE_NAMES[h.range]+'" style="color:var('+col+')">'+(g.uptime_pct==null?'—':g.uptime_pct+'%')+'<small>'+(c.down?c.down+' down now':'all up now')+'</small></span></div>';
     }).join('');
 }
+
+document.getElementById('rangePick').onclick=async e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    histRange=b.dataset.range; localStorage.setItem('noc_range',histRange);
+    await loadHistory(); renderUptime(); if(window._lastData) renderCharts(window._lastData);
+};
+document.getElementById('loadPick').onclick=e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    loadView=b.dataset.view; localStorage.setItem('noc_load_view',loadView);
+    renderUptime(); refreshChartTheme();
+};
 
 function renderNetBars(history){
     const h=history||[], max=Math.max(1,...h.map(t=>t.down||0));
@@ -182,11 +213,13 @@ const chartSets={
         return { labels:g.map(([n])=>n), datasets:[set('Online','up','--green'),set('Down','down','--red'),set('Maintenance','maint','--accent')] }; },
     hosts:d=>{ const h=d.hosts||[]; return { labels:h.map(x=>x.name), datasets:[
         {label:'CPU %',data:h.map(x=>x.cpu),backgroundColor:cssVar('--orange')},{label:'RAM %',data:h.map(x=>x.ram),backgroundColor:cssVar('--purple')}] }; },
+    load:()=>{ const h=historyData, line=(label,k,color)=>({label,data:h[k],borderColor:cssVar(color),backgroundColor:cssVar(color),borderWidth:2,pointRadius:0,pointHitRadius:8,tension:0.25});
+        return { labels:h.cpu.map((_,i)=>blockTime(h,i)), datasets:[line('CPU %','cpu','--orange'),line('RAM %','ram','--purple')] }; },
     resp:d=>{ const s=slowest(d.nodes||[]); return { labels:s.map(n=>n.name), datasets:[{label:'ms',data:s.map(n=>n.ms),backgroundColor:s.map(respColor)}] }; },
     disk:d=>{ const s=d.disks||[]; return { labels:s.map(x=>x.name), datasets:[{label:'Used %',data:s.map(x=>x.used_pct),backgroundColor:s.map(diskColor)}] }; },
 };
-const CHART_IDS={groups:'chGroups',hosts:'chHosts',resp:'chResp',disk:'chDisk'};
-const hasData=d=>({ groups:true, resp:true, hosts:!!(d.hosts||[]).length, disk:!!(d.disks||[]).length });
+const CHART_IDS={groups:'chGroups',hosts:'chHosts',load:'chLoad',resp:'chResp',disk:'chDisk'};
+const hasData=d=>({ groups:true, resp:true, hosts:loadView==='now'&&!!(d.hosts||[]).length, load:loadView==='time'&&!!historyData&&historyData.cpu.some(v=>v!=null), disk:!!(d.disks||[]).length });
 
 function buildCharts(data){
     if(!window.Chart){ document.getElementById('chartNote').hidden=false; return; }
@@ -197,15 +230,18 @@ function buildCharts(data){
     const extra={
         groups:{ scales:scales({stacked:true,ticks:Object.assign({precision:0},ticks)},{stacked:true}) },
         hosts:{ scales:scales(pct) },
+        load:{ indexAxis:'x', scales:{ x:{ticks:Object.assign({maxTicksLimit:5,maxRotation:0,callback(v){ const l=this.getLabelForValue(v); return historyData.block_seconds>3600?l.split(' ').slice(0,2).join(' '):l; }},ticks),grid:{display:false}}, y:Object.assign({ticks,grid},pct) } },
         resp:{ plugins:noLegend, scales:scales() },
         disk:{ scales:scales(pct), plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:c=>{ const d=((window._lastData||{}).disks||[])[c.dataIndex]||{};
             return ' '+d.used_pct+'% used'+(d.free_gb!=null?'  ·  '+d.free_gb+' GB free':'')+(d.total_gb!=null?' / '+d.total_gb+' GB':''); } } } } },
     };
     Object.keys(CHART_IDS).filter(k=>has[k]).forEach(k=>{
-        charts[k]=new Chart(document.getElementById(CHART_IDS[k]),{ type:'bar', data:chartSets[k](data),
+        charts[k]=new Chart(document.getElementById(CHART_IDS[k]),{ type:k==='load'?'line':'bar', data:chartSets[k](data),
             options:baseOpts(Object.assign({indexAxis:'y',datasets:{bar:{borderRadius:3,maxBarThickness:26}}},extra[k])) });
     });
-    for(const [k,id] of [['disk','diskEmpty'],['hosts','hostEmpty']]){ document.getElementById(id).hidden=has[k]; document.getElementById(CHART_IDS[k]).hidden=!has[k]; }
+    for(const k of ['disk','hosts','load']) document.getElementById(CHART_IDS[k]).hidden=!has[k];
+    document.getElementById('diskEmpty').hidden=has.disk;
+    document.getElementById('hostEmpty').hidden=has.hosts||has.load;
 }
 
 function destroyCharts(){ Object.keys(charts).forEach(k=>{ try{charts[k].destroy();}catch(e){} delete charts[k]; }); }
@@ -232,7 +268,8 @@ async function loadOverview(){
         showProblemPopup(data.problems);
         renderSpeedTest(data.summary.internet);
         renderNetBars(data.summary.internet_history);
-        renderUptime(data);
+        await loadHistory();
+        renderUptime();
         const cal=document.getElementById('calModal');   // only there when the calendar is turned on
         if(cal&&!cal.classList.contains('open')){ calData=data.calendar||{}; renderCalendar(); }
         renderCharts(data);

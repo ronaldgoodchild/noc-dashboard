@@ -41,9 +41,11 @@ from flask import (Flask, render_template, request, jsonify, session,
                    redirect, url_for, flash, abort)
 from markupsafe import Markup
 
+from noc_history import RANGES as HISTORY_RANGES, History
+
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.15.0"
+APP_VERSION = "5.16.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -53,6 +55,7 @@ SETTINGS_FILE   = os.path.join(DATA_DIR, "noc_settings.json")
 SERVERS_FILE    = os.path.join(DATA_DIR, "noc_servers.json")
 SMS_CONFIG_FILE = os.path.join(DATA_DIR, "noc_sms.json")
 SPEEDTEST_FILE  = os.path.join(DATA_DIR, "noc_speedtest.json")
+HISTORY_FILE    = os.path.join(DATA_DIR, "noc_history.db")
 CALENDAR_FILE   = os.path.join(DATA_DIR, "noc_calendar.json")
 CAMERAS_FILE    = os.path.join(DATA_DIR, "noc_cameras.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
@@ -210,7 +213,7 @@ scan_lock = threading.Lock()
 service_stats = {}        # ip_key -> list of {val, lbl} for inline card display
 service_info = {}         # ip_key -> raw numbers from the same collectors (details and averages)
 down_since = {}           # ip_key -> [unix time it went down, failed checks in a row]
-metrics_history = deque(maxlen=576)   # Overview time-series, one point per scan (576 x 30s = ~4.8h)
+saved_history = None      # History, opened by main(): outages, uptime and load of the last 30 days
 
 
 last_speedtest = None     # cached {down, up, ping, server, ts} from last speed test
@@ -952,25 +955,25 @@ def _compute_overview():
     }
 
 
-def _record_metrics_snapshot():
-    """Append a compact time-series point for the Overview graphs."""
-    try:
-        ov = _compute_overview()
-        metrics_history.append({
-            "ts":      datetime.now().strftime("%H:%M"),
-            "online":  ov["online"],
-            "offline": ov["offline"],
-            "total":   ov["total"],
-            "avg_ms":  ov["avg_ms"],
-            "cpu_avg": ov["metrics"]["cpu_avg"],
-            "ram_avg": ov["metrics"]["ram_avg"],
-            "plex":    ov["metrics"]["plex_streams"],
-            "down":    [[n.get("group") or "Ungrouped", n.get("name") or n.get("ip", "")] for n in nodes
-                        if n.get("ip") in node_statuses and not node_statuses[n["ip"]].get("online")
-                        and n["ip"] not in maintenance_ips],
-        })
-    except Exception:
-        pass
+def _record_history():
+    """Save this scan for the Overview graphs, the uptime numbers and the outage lists."""
+    if not saved_history:
+        return
+    checked = {ip: st.get("online") for ip, st in list(node_statuses.items()) if ip not in maintenance_ips}
+    down = {n["ip"]: n.get("name") or n["ip"] for n in list(nodes)
+            if n.get("ip") in checked and not checked[n["ip"]]}
+    load = _compute_overview()["metrics"]
+    saved_history.record(checked, down, load["cpu_avg"], load["ram_avg"])
+    uptime_data.update(saved_history.uptime())      # the saved numbers cover the last 30 days
+
+
+def _start_history():
+    """Open the saved history and pick up where the last run stopped."""
+    global saved_history
+    saved_history = History(HISTORY_FILE, log_event)
+    uptime_data.update(saved_history.uptime())
+    for ip, start in saved_history.open_outages().items():
+        down_since[ip] = [start, 1]                 # still down since then, if the first check fails too
 
 
 def _write_status_json(results, timestamp):
@@ -1973,8 +1976,8 @@ def fetch_all_service_stats():
         threads.append(t)
     for t in threads:
         t.join(timeout=20)
-    # One point for the Overview graphs, now that the numbers are fresh (runs after every scan)
-    _record_metrics_snapshot()
+    # The numbers are fresh now: save them (runs after every scan)
+    _record_history()
 
 
 # ─── Port Scanner ────────────────────────────────────────────────────────────
@@ -2106,7 +2109,7 @@ def overview():
 @app.route("/api/overview")
 @login_required
 def api_overview():
-    """Data for the Overview page: current KPIs plus time-series history."""
+    """Data for the Overview page: how things are right now."""
     ov = _compute_overview()
     node_list = []
     for node in nodes:
@@ -2135,13 +2138,27 @@ def api_overview():
             "last_scan": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "scan_interval": SCAN_INTERVAL,
         },
-        "metrics_history": list(metrics_history),
         "nodes": node_list,
         "hosts": hosts,
         "disks": _all_disks()[:14],
         "problems": _current_problems(),
         "calendar": calendar_events,
     })
+
+
+@app.route("/api/history")
+@login_required
+def api_history():
+    """Uptime by group and average load over time, from the saved history."""
+    name = request.args.get("range", "24h")
+    if name not in HISTORY_RANGES:
+        return jsonify({"error": "range must be one of " + ", ".join(HISTORY_RANGES)}), 400
+    if not saved_history:
+        return jsonify({"error": "No history yet"}), 503
+    groups = {}
+    for node in nodes:
+        groups.setdefault(node.get("group") or "Ungrouped", []).append(node.get("ip", ""))
+    return jsonify(saved_history.view(name, groups))
 
 
 @app.route("/api/calendar", methods=["GET", "POST"])
@@ -2607,11 +2624,17 @@ def server_report(ip):
         key = f"{address}:{port}" if port else address      # same key do_scan() uses
         hosts.append({"label": h.get("label") or address, "address": key,
                       "online": node_statuses.get(key, {}).get("online")})
+    outages = []
+    for o in saved_history.outages(ip) if saved_history else []:
+        minutes = int((o["end"] - o["start"]) / 60)
+        outages.append({
+            "start": datetime.fromtimestamp(o["start"]).strftime("%Y-%m-%d %H:%M"), "open": o["open"],
+            "length": f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{max(1, minutes)} min"})
     manage_url = node.get("manage_url") or ""
     if not manage_url.lower().startswith(("http://", "https://")):
         manage_url = ""
     return render_template(
-        "server_report.html", r=data, hosts=hosts, manage_url=manage_url, app_version=APP_VERSION,
+        "server_report.html", r=data, hosts=hosts, outages=outages, manage_url=manage_url, app_version=APP_VERSION,
         connections=[{"type": c.get("type", "?"), "port": c.get("port", "?"),
                       "icon": CONNECTION_TYPES.get(c.get("type"), {}).get("icon", "🔌")}
                      for c in _get_connections(node)],
@@ -3276,6 +3299,7 @@ def main(options=None):
         pass  # status file directory unavailable on this platform — non-fatal
     load_config()
     load_sms_config()
+    _start_history()
     log_event(f"{APP_NAME} v{APP_VERSION} starting — {len(nodes)} nodes configured", "INFO")
 
     # Start scanner in background thread

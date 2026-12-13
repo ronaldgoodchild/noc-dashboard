@@ -511,7 +511,7 @@ function renderMiniCard(n) {
             ${tags  ? `<div class="mini-tags">${tags}</div>`   : ''}
             ${conns ? `<div class="mini-conns">${conns}</div>` : ''}
             <div class="mini-uptime">
-                <span>Uptime: ${n.uptime_pct}%</span>
+                <span title="Last 30 days, from when the saved history started">Uptime: ${n.uptime_pct}%</span>
                 <div class="mini-uptrack">
                     <div class="mini-upfill" style="width:${n.uptime_pct}%;background:${upColor}"></div>
                 </div>
