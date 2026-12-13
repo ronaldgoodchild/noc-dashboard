@@ -386,7 +386,7 @@ function renderMiniCard(n) {
     const isMaint  = n.in_maintenance;
     const dotCls   = isMaint ? 'status-maint' : (n.online ? 'status-online'  : 'status-offline');
     const cardGlow = isMaint ? 'card-maint'   : (n.online ? 'card-online'    : 'card-offline');
-    const msLabel  = isMaint ? 'MAINT'        : (n.online ? `${n.ms}ms`      : 'OFFLINE');
+    const msLabel  = isMaint ? 'MAINT'        : (n.online ? (n.ms == null ? 'OK' : `${n.ms}ms`) : 'OFFLINE');
     const msCls    = isMaint ? 'is-maint'     : (n.online ? 'is-online'      : 'is-offline');
 
     // Icon
@@ -409,7 +409,8 @@ function renderMiniCard(n) {
     const tags = (n.tags || []).map(t => `<span class="mini-tag">${escHtml(t)}</span>`).join('');
 
     // Connection badges
-    const conns = (n.connections || []).map(c =>
+    const isJob = n.check?.type === 'checkin';      // has no address to ping or scan
+    const conns = n.check ? `<span class="mini-conn">${isJob ? '⏰ Check-in' : '🌐 Web page'}</span>` : (n.connections || []).map(c =>
         `<span class="mini-conn">${c.type}:${c.port}</span>`
     ).join('');
 
@@ -438,8 +439,9 @@ function renderMiniCard(n) {
         : '';
 
     // Footer buttons
-    const manageBtn = n.manage_url
-        ? `<a href="${escHtml(n.manage_url)}" target="_blank" class="btn btn-sm btn-primary" style="text-decoration:none;">🔗 ${escHtml(n.manage_label||'Manage')}</a>`
+    const manageUrl = n.manage_url || n.check?.url;
+    const manageBtn = manageUrl
+        ? `<a href="${escHtml(manageUrl)}" target="_blank" class="btn btn-sm btn-primary" style="text-decoration:none;">🔗 ${escHtml(n.manage_label||'Manage')}</a>`
         : '';
     const wolBtn = n.mac
         ? `<button class="btn btn-sm btn-outline" onclick="wakeOnLan('${escHtml(n.mac)}')">⚡ WOL</button>` : '';
@@ -463,6 +465,10 @@ function renderMiniCard(n) {
     // Last-seen line for offline nodes
     const lastSeen = (!n.online && !n.in_maintenance && n.last_check && n.last_check !== 'never')
         ? `<div class="mini-lastseen">⏱ Last seen: ${escHtml(n.last_check)}</div>` : '';
+
+    // Web page or check-in: what is wrong, the certificate, the last check-in
+    const checkNote = (n.reason && !n.online && !n.in_maintenance ? `<div class="mini-lastseen">${escHtml(n.reason)}</div>` : '')
+        + (n.check_note ? `<div style="font-size:0.72rem;color:var(--text-dim);">${escHtml(n.check_note)}</div>` : '');
 
     // Notes badge
     const notesBadge = n.notes
@@ -520,21 +526,22 @@ function renderMiniCard(n) {
             ${stats}
             ${sparkHtml}
             ${lastSeen}
+            ${checkNote}
             ${notesBadge}
         </div>
 
         <div class="mini-footer">
             ${manageBtn}
             ${sysMon}
-            ${pingBtn}
+            ${isJob ? '' : pingBtn}
             ${wolBtn}
             ${sshBtn}
             ${rdpBtn}
             ${rustdeskBtn}
             ${powerBtn}
-            <button class="btn btn-sm btn-outline" onclick="showPortScan('${escHtml(n.ip)}')">🔍 Ports</button>
+            ${isJob ? '' : `<button class="btn btn-sm btn-outline" onclick="showPortScan('${escHtml(n.ip)}')">🔍 Ports</button>
             <button class="btn btn-sm btn-outline" onclick="showTraceroute('${escHtml(n.ip)}')">🗺️ Trace</button>
-            <button class="btn btn-sm btn-outline" onclick="showNslookup('${escHtml(n.ip)}')">🌐 NS</button>
+            <button class="btn btn-sm btn-outline" onclick="showNslookup('${escHtml(n.ip)}')">🌐 NS</button>`}
             <a class="btn btn-sm btn-outline" style="text-decoration:none;" target="_blank" href="/report/${encodeURIComponent(n.ip)}">📋 Report</a>
             <button class="btn btn-sm btn-outline" onclick="toggleMaintenance('${escHtml(n.ip)}')">🔧 Maint</button>
             ${copyBtn}
@@ -1509,6 +1516,7 @@ function duplicateServer(ip) {
     copy.name = (copy.name || '') + ' (Copy)';
     copy.ip   = '';
     copy.mac  = '';
+    if (copy.check) copy.check.token = '';      // every job needs its own check-in address
     closeModal();
     const html = serverFormHtml(copy);
     openModal('📋 Duplicate Server', html, [
@@ -1518,17 +1526,35 @@ function duplicateServer(ip) {
 
 function serverFormHtml(n) {
     const cred = (n.shares || [])[0] || {};
+    const check = n.check || {};
+    setTimeout(showCheckFields);
     return `
         <div class="form-row"><label>Group</label><input id="sf_group" value="${escAttr(n.group||'')}" placeholder="e.g. NAS &amp; Storage, Media Services, Virtualization"></div>
         <div class="form-row"><label>Description</label><input id="sf_desc" value="${escAttr(n.description||'')}" placeholder="e.g. Primary NAS · ZimaOS Management"></div>
         <div class="form-row"><label>Server Name</label><input id="sf_name" value="${escAttr(n.name||'')}"></div>
-        <div class="form-row"><label>IP Address / Hostname</label><input id="sf_ip" value="${escAttr(n.ip||'')}"></div>
-        <div class="form-row"><label>Connection Type</label>
+        <div class="form-row"><label>IP Address / Hostname <span id="sf_ip_hint" style="font-size:0.68rem;color:var(--text-dim)"></span></label><input id="sf_ip" value="${escAttr(n.ip||'')}"></div>
+        <div class="form-row"><label>What to check</label>
+            <select id="sf_check" onchange="showCheckFields()">
+                <option value="">The server answers on its port (or ping)</option>
+                <option value="url"${check.type === 'url' ? ' selected' : ''}>A web page works, and its certificate is valid</option>
+                <option value="checkin"${check.type === 'checkin' ? ' selected' : ''}>A job checks in on time (backup, script)</option>
+            </select></div>
+        <div id="sf_check_url" class="sf-check" hidden>
+            <div class="form-row"><label>Web page address</label><input id="sf_url" value="${escAttr(check.url||'')}" placeholder="https://example.com/"></div>
+            <div class="form-row"><label>Words that must be on the page (optional)</label><input id="sf_url_text" value="${escAttr(check.text||'')}"></div>
+            <div class="form-row"><label>Expected answer code (optional)</label><input id="sf_url_status" type="number" min="100" max="599" value="${check.status||''}" placeholder="any good answer (200-399)"></div>
+        </div>
+        <div id="sf_check_checkin" class="sf-check" hidden>
+            <div class="form-row"><label>Down after this many minutes without a check-in</label><input id="sf_minutes" type="number" min="1" value="${check.minutes||1500}"></div>
+            <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:0.75rem;line-height:1.5;">1500 minutes is 25 hours: right for a job that runs every night.<br>
+                ${check.token ? `Let the job open this address when it is done:<br><code id="sf_checkin_link" style="color:var(--text);overflow-wrap:anywhere;user-select:all;">${escHtml(location.origin)}/checkin/${escHtml(check.token)}</code>` : 'Save first, then open Edit again to see the address the job must open.'}</div>
+        </div>
+        <div class="form-row sf-port"><label>Connection Type</label>
             <select id="sf_conn_type">
                 ${Object.keys(CONNECTION_TYPES).map(t => `<option value="${t}" ${(n.connections||[{}])[0]?.type===t?'selected':''}>${t}</option>`).join('')}
             </select>
         </div>
-        <div class="form-row"><label>Primary Port</label><input id="sf_port" type="number" value="${(n.connections||[{}])[0]?.port||''}"></div>
+        <div class="form-row sf-port"><label>Primary Port</label><input id="sf_port" type="number" value="${(n.connections||[{}])[0]?.port||''}"></div>
         <div class="form-row"><label>Management URL</label><input id="sf_manage" value="${escAttr(n.manage_url||'')}"></div>
         <div class="form-row"><label>Management Label</label><input id="sf_manage_label" value="${escAttr(n.manage_label||'Manage')}"></div>
         <div class="form-row"><label>Tags (comma separated)</label><input id="sf_tags" value="${escAttr((n.tags||[]).join(', '))}"></div>
@@ -1548,6 +1574,11 @@ function serverFormHtml(n) {
         <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
             <input type="checkbox" id="sf_chart_hidden" ${n.chart_hidden ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;">
             Leave this one out of the Overview response time graph (it is still watched)
+        </label>
+
+        <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
+            <input type="checkbox" id="sf_public" ${n.public_status ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;">
+            <span>Show on the <a href="/status" target="_blank">status page</a>, which anyone can open without a login (name and uptime only)</span>
         </label>
 
         <div class="form-row"><label>MAC Address (for WOL)</label><input id="sf_mac" value="${escAttr(n.mac||'')}"></div>
@@ -1586,6 +1617,21 @@ function serverFormHtml(n) {
 
 const CONNECTION_TYPES = {SMB:{port:445},FTP:{port:21},FTPS:{port:990},RDP:{port:3389},SSH:{port:22},Telnet:{port:23},HTTP:{port:80},HTTPS:{port:443},Plex:{port:32400},Custom:{port:0}};
 
+function showCheckFields() {
+    const type = document.getElementById('sf_check')?.value;
+    if (type === undefined) return;
+    document.querySelectorAll('.sf-check').forEach(el => { el.hidden = el.id !== 'sf_check_' + type; });
+    document.querySelectorAll('.sf-port').forEach(el => { el.hidden = !!type; });
+    document.getElementById('sf_ip_hint').textContent = type ? '(may stay empty)' : '';
+}
+
+// The "What to check" part of the form; undefined = port or ping
+function readCheck(old) {
+    const val = id => document.getElementById(id).value.trim();
+    if (val('sf_check') === 'url') return { type: 'url', url: val('sf_url'), text: val('sf_url_text'), status: val('sf_url_status') };
+    if (val('sf_check') === 'checkin') return { type: 'checkin', minutes: val('sf_minutes'), token: old?.token || '' };
+}
+
 async function saveServer(idx) {
     const loginUser = document.getElementById('sf_login_user').value.trim();
     const loginPass = document.getElementById('sf_login_pass').value;
@@ -1612,6 +1658,8 @@ async function saveServer(idx) {
         icon:        document.getElementById('sf_icon').value.trim(),
         show_sysmon: document.getElementById('sf_sysmon').checked,
         chart_hidden: document.getElementById('sf_chart_hidden').checked,
+        check:       readCheck(idx !== undefined ? state.nodes[idx].check : null),
+        public_status: document.getElementById('sf_public').checked,
         card_color:  document.getElementById('sf_color').value,
         notes:       document.getElementById('sf_notes').value.trim(),
         rustdesk_id: document.getElementById('sf_rustdesk').value.trim(),
@@ -1795,6 +1843,29 @@ async function showNotifications() {
   <div class="form-row"><label>Slack Webhook URL</label>
     <input id="slack_webhook" placeholder="https://hooks.slack.com/services/…" value="${escAttr(cfg.slack_webhook||'')}">
   </div>
+  <div class="form-row"><label>Any other address (Home Assistant, n8n, …)</label>
+    <input id="custom_webhook" placeholder="https://…" value="${escAttr(cfg.custom_webhook||'')}">
+    <div style="font-size:0.72rem;color:var(--text-dim);">Gets JSON: title, message, ok (true or false) and time.</div>
+  </div>
+</div>
+
+<!-- ── Telegram and Pushover ── -->
+<div class="notif-section">
+  <div class="notif-section-title">💬 Telegram &amp; Pushover</div>
+  <div class="notif-grid-eq">
+    <div class="form-row"><label>Telegram Bot Token</label>
+      <input id="telegram_token" type="password" autocomplete="new-password" placeholder="from @BotFather" value="${escAttr(cfg.telegram_token||'')}">
+    </div>
+    <div class="form-row"><label>Telegram Chat ID</label>
+      <input id="telegram_chat" value="${escAttr(cfg.telegram_chat||'')}">
+    </div>
+    <div class="form-row"><label>Pushover User Key</label>
+      <input id="pushover_user" type="password" autocomplete="new-password" value="${escAttr(cfg.pushover_user||'')}">
+    </div>
+    <div class="form-row"><label>Pushover App Token</label>
+      <input id="pushover_token" type="password" autocomplete="new-password" value="${escAttr(cfg.pushover_token||'')}">
+    </div>
+  </div>
 </div>
 
 <!-- ── Alert triggers ── -->
@@ -1816,6 +1887,10 @@ async function showNotifications() {
     <input type="checkbox" id="alert_load" ${cfg.alert_load!==false?'checked':''}>
     <span>Alert when a server stays <strong style="color:var(--orange)">very busy</strong> (CPU or RAM)</span>
   </label>
+  <label class="notif-toggle-row">
+    <input type="checkbox" id="alert_cert" ${cfg.alert_cert!==false?'checked':''}>
+    <span>Alert when a web page's <strong style="color:var(--orange)">certificate ends soon</strong></span>
+  </label>
   <div style="font-size:0.72rem;color:var(--text-dim);">One message when it starts and one when it is over. The limits are under Setup &gt; App Settings.</div>
   <div class="form-row" style="max-width:200px;margin-top:0.4rem;">
     <label>Cooldown between repeat alerts (minutes)</label>
@@ -1826,6 +1901,7 @@ async function showNotifications() {
     openModal('🔔 Notifications', html, [
         { text: '💾 Save',        class: 'btn-success', onclick: saveNotifications },
         { text: '📲 Test ntfy',   class: 'btn-primary',  onclick: sendTestNtfy },
+        { text: '💬 Test Telegram, Pushover, webhook', class: 'btn-primary', onclick: sendTestPush },
         { text: '📱 Test SMS',    class: 'btn-primary',  onclick: sendTestSms },
         { text: '✉️ Test Email',  class: 'btn-primary',  onclick: sendTestEmail },
     ]);
@@ -1851,6 +1927,7 @@ async function saveNotifications() {
         alert_online:     document.getElementById('sms_online').checked,
         alert_disk:       document.getElementById('alert_disk').checked,
         alert_load:       document.getElementById('alert_load').checked,
+        alert_cert:       document.getElementById('alert_cert').checked,
         cooldown_minutes: parseInt(document.getElementById('sms_cooldown').value) || 5,
         recipients:       _getSmsRecipients(),
         email_enabled:    document.getElementById('email_enabled').checked,
@@ -1859,6 +1936,11 @@ async function saveNotifications() {
         ntfy_topic:       document.getElementById('ntfy_topic').value.trim(),
         discord_webhook:  document.getElementById('discord_webhook').value.trim(),
         slack_webhook:    document.getElementById('slack_webhook').value.trim(),
+        custom_webhook:   document.getElementById('custom_webhook').value.trim(),
+        telegram_token:   document.getElementById('telegram_token').value.trim(),
+        telegram_chat:    document.getElementById('telegram_chat').value.trim(),
+        pushover_user:    document.getElementById('pushover_user').value.trim(),
+        pushover_token:   document.getElementById('pushover_token').value.trim(),
     };
     try {
         await api('/api/sms-config', { method: 'POST', body: JSON.stringify(cfg) });
@@ -1875,6 +1957,15 @@ async function sendTestNtfy() {
         toast('📲 Test ntfy sent! Check your phone.', 'success');
     } catch (err) {
         toast('❌ ntfy test failed: ' + err.message, 'error');
+    }
+}
+
+async function sendTestPush() {
+    try {
+        const res = await api('/api/push-test', { method: 'POST' });
+        toast('💬 ' + res.message, 'success');
+    } catch (err) {
+        toast('❌ Test failed: ' + err.message, 'error');
     }
 }
 
@@ -2174,6 +2265,10 @@ async function showAppSettings() {
                 <input id="s_load_alert_pct" type="number" min="0" max="100" value="${s.load_alert_pct ?? 90}"></div>
             <div class="form-row"><label>High load for at least <span style="font-size:0.68rem;color:var(--text-dim)">(minutes)</span></label>
                 <input id="s_load_alert_minutes" type="number" min="0" max="1440" value="${s.load_alert_minutes ?? 10}"></div>
+            <div class="form-row"><label>Certificate warning <span style="font-size:0.68rem;color:var(--text-dim)">(days before it ends, 0 = off)</span></label>
+                <input id="s_cert_alert_days" type="number" min="0" max="365" value="${s.cert_alert_days ?? 14}"></div>
+            <div class="form-row"><label>Alert after <span style="font-size:0.68rem;color:var(--text-dim)">(failed checks in a row)</span></label>
+                <input id="s_alert_after_fails" type="number" min="1" max="100" value="${s.alert_after_fails ?? 2}"></div>
         </div>
 
         <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
@@ -2212,6 +2307,8 @@ async function saveAppSettings() {
         disk_alert_pct: Math.min(100, Math.max(0, parseInt(document.getElementById('s_disk_alert_pct').value) || 0)),
         load_alert_pct: Math.min(100, Math.max(0, parseInt(document.getElementById('s_load_alert_pct').value) || 0)),
         load_alert_minutes: Math.max(0, parseInt(document.getElementById('s_load_alert_minutes').value) || 0),
+        cert_alert_days: Math.max(0, parseInt(document.getElementById('s_cert_alert_days').value) || 0),
+        alert_after_fails: Math.max(1, parseInt(document.getElementById('s_alert_after_fails').value) || 2),
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }
     if (!data.auth_user) { toast('❌ Username cannot be empty', 'danger'); return; }
@@ -2225,9 +2322,10 @@ async function saveAppSettings() {
 function showAbout() {
     const features = [
         '🖥️  Multi-protocol node monitoring (TCP port check)',
+        '🌐  Web page, certificate & job check-in monitoring',
         '📡  Real-time ping with history sparklines',
         '📈  Uptime tracking & percentage per node',
-        '🔔  SMS, Email, Discord, Slack & ntfy alerts',
+        '🔔  SMS, Email, ntfy, Telegram, Pushover, Discord & Slack alerts',
         '🗓️  Maintenance mode with timed windows',
         '🔍  Port scanning & network diagnostics',
         '🗺️  Traceroute & NSLookup built-in',

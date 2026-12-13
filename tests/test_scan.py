@@ -173,6 +173,7 @@ class TestScanUptime(unittest.TestCase):
         self.addCleanup(noc_web.sms_config.pop, "alert_offline", None)
         self._scan(True)
         self._scan(False)
+        self._scan(False)
         noc_web.send_sms_for_ip.assert_called_once()
 
         noc_web.send_sms_for_ip.reset_mock()

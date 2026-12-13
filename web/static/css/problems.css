@@ -13,7 +13,7 @@
 .pb-row { display:flex; align-items:center; flex-wrap:wrap; gap:0.3rem 0.7rem; color:#fff;
     padding:0.6rem 0.9rem; border-radius:8px; margin-bottom:0.45rem; font-size:0.95rem; }
 .pb-row.pb-down { background:#b91c1c; }
-.pb-row.pb-disk, .pb-row.pb-load { background:#c2410c; }
+.pb-row.pb-disk, .pb-row.pb-load, .pb-row.pb-cert { background:#c2410c; }
 .pb-what { font-weight:700; }
 .pb-dim { opacity:0.85; font-size:0.8rem; }
 .pb-strip { margin:0.6rem 0.8rem 0; padding:0.6rem 0.7rem 0.2rem; border:2px solid var(--red); border-radius:12px;

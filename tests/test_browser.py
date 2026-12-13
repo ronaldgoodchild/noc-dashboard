@@ -234,6 +234,74 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator(".cam-player-wrap iframe")).to_have_attribute("src", self.base + "/login")
         self.assertEqual(self.js_errors, [])
 
+    def _delete_server(self, name):
+        self.page.evaluate("""async name => {
+            const nodes = await (await fetch('/api/nodes')).json();
+            await fetch('/api/nodes', {method: 'DELETE', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify({index: nodes.findIndex(n => n.name === name)})});
+        }""", name)
+
+    def test_watch_a_web_page_and_a_job(self):
+        self._open_console()
+        self.page.evaluate("showAddServer('Jobs')")
+        self.assertFalse(self.page.locator("#sf_url").is_visible())
+        self.page.fill("#sf_name", "Login page")
+        self.page.select_option("#sf_check", "url")
+        self.page.fill("#sf_url", "no address")
+        self.page.get_by_role("button", name="Save").click()
+        expect(self.page.locator("body")).to_contain_text("must start with http")      # the form stays open
+        self.page.fill("#sf_url", self.base + "/login")
+        self.page.fill("#sf_url_text", "words that are not there")
+        self.page.check("#sf_public")
+        with self.page.expect_response("**/api/nodes"):
+            self.page.get_by_role("button", name="Save").click()
+
+        self.page.evaluate("showAddServer('Jobs')")
+        self.page.fill("#sf_name", "Nightly backup")
+        self.page.select_option("#sf_check", "checkin")
+        with self.page.expect_response("**/api/nodes"):
+            self.page.get_by_role("button", name="Save").click()
+        self.page.wait_for_function("state.nodes.some(n => n.ip === 'job-nightly-backup')")
+        self.page.evaluate("showEditServer('job-nightly-backup')")
+        link = self.page.locator("#sf_checkin_link").inner_text()
+        self.assertTrue(link.startswith(self.base + "/checkin/"), link)
+        self.assertEqual(self.page.request.get(link).text(), "OK\n")
+        with self.page.expect_response("**/api/nodes"):                  # saving again keeps the address
+            self.page.get_by_role("button", name="Save").click()
+        self.assertEqual(self.page.request.get(link).status, 200)
+
+        self.page.reload()
+        self.page.wait_for_function("state.nodes.some(n => (n.reason || '').includes('is not on the page'))")
+        self.page.evaluate("fetchStatus()")
+        expect(self.page.locator(".pb-strip")).to_contain_text("is not on the page")
+        self.page.get_by_role("button", name="Show all 2 servers in Jobs").click()
+        expect(self.page.locator("body")).to_contain_text("Last check-in")
+
+        stranger = self.browser.new_context()
+        self.addCleanup(stranger.close)
+        page = stranger.new_page()
+        page.goto(self.base + "/status")
+        expect(page.locator(".box")).to_have_count(1)
+        expect(page.locator(".box")).to_contain_text("Login page")
+        for name in ("Login page", "Nightly backup"):
+            self._delete_server(name)
+        self.assertEqual(self.js_errors, [])
+
+    def test_telegram_and_limits_are_saved(self):
+        self._open_console()
+        self.page.evaluate("showNotifications()")
+        self.page.fill("#telegram_token", "1:test")
+        self.page.uncheck("#alert_cert")
+        with self.page.expect_response("**/api/sms-config"):
+            self.page.get_by_role("button", name="Save").click()
+        expect(self.page.locator(".modal")).to_have_count(0)
+        self.page.evaluate("showNotifications()")
+        expect(self.page.locator("#telegram_token")).to_have_value("1:test")
+        expect(self.page.locator("#alert_cert")).not_to_be_checked()
+        self.page.get_by_role("button", name="Test Telegram").click()    # no chat ID: refused, nothing is sent
+        expect(self.page.locator("body")).to_contain_text("fill one in and save first")
+        self.assertEqual(self.js_errors, [])
+
     def test_overview_page_kpis_and_charts(self):
         self._quiet()
         self._login()
