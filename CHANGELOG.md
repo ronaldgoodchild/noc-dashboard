@@ -13,6 +13,7 @@ Reconstructed from the original development history (March - June 2026).
 - Web stats: new **Glances** support (tag `glances`). Click a card to open a detail row with system, storage, containers and network; the Info window shows processes too. The collectors now keep the raw numbers, not only the text on the cards. Optional per-share disk usage over SSH.
 - Web **Overview** is now the landing page (`/`) and the server console moved to `/console` (`/overview` still works). New tiles for internet speed, average CPU and RAM, Plex streams and downloads; new graphs for CPU / RAM over time and storage use per disk; a speed test card.
 - Web **calendar** on the Overview page for planned maintenance, upgrades, reminders and notes. Click a day to add or remove items; they are kept in `noc_calendar.json`.
+- Web **reports**: a printable Master Report (Setup menu, offline servers first) and a report per server (📋 Report on each card) with status, uptime, ping history, CPU, RAM and disks.
 
 ## Web 5.13.0 - 2026-12-01
 - Docker: a `Dockerfile` and `docker-compose.yml` (data kept in the `noc-data` volume), with a CI job that builds the image and checks the login page.

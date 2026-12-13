@@ -1,0 +1,9 @@
+{% macro level(pct, warn, bad) %}{{ 'good' if pct < warn else ('warn' if pct < bad else 'bad') }}{% endmacro %}
+
+{% macro meter(pct, warn=70, bad=90) %}
+{%- if pct is none %}<span class="dim">—</span>
+{%- else %}<div class="meter {{ level(pct, warn, bad) }}"><div class="bar"><i style="width:{{ [pct, 100]|min }}%"></i></div>{{ '%.1f'|format(pct) }}%</div>
+{%- endif %}{% endmacro %}
+
+{% macro uptime(pct) %}
+{%- if pct is none %}<span class="dim">—</span>{% else %}<span class="{{ 'good' if pct >= 99 else ('warn' if pct >= 90 else 'bad') }}">{{ pct }}%</span>{% endif %}{% endmacro %}

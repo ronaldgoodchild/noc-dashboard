@@ -460,6 +460,7 @@ function renderMiniCard(n) {
             <button class="btn btn-sm btn-outline" onclick="showPortScan('${escHtml(n.ip)}')">🔍 Ports</button>
             <button class="btn btn-sm btn-outline" onclick="showTraceroute('${escHtml(n.ip)}')">🗺️ Trace</button>
             <button class="btn btn-sm btn-outline" onclick="showNslookup('${escHtml(n.ip)}')">🌐 NS</button>
+            <a class="btn btn-sm btn-outline" style="text-decoration:none;" target="_blank" href="/report/${encodeURIComponent(n.ip)}">📋 Report</a>
             <button class="btn btn-sm btn-outline" onclick="toggleMaintenance('${escHtml(n.ip)}')">🔧 Maint</button>
             ${copyBtn}
             <button class="btn btn-sm btn-outline" onclick="showEditServer('${escHtml(n.ip)}')">✏️ Edit</button>
@@ -2131,6 +2132,7 @@ function showAbout() {
         '💾  Auto zip backups & restore',
         '🗓️  Calendar / maintenance event planner',
         '📹  Camera grid (link out, embedded page, HLS or MJPEG)',
+        '📋  Master report & per-server reports (printable)',
         '📦  JSON config import / export',
         '🏷️  Tags, groups, search & filter',
         '⭐  Favorites / starred servers',
