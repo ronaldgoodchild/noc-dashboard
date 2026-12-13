@@ -4,6 +4,9 @@ Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
 
+## Web 5.17.1 - 2026-12-13
+- Web Overview on phones and tablets: all buttons at the top fit on the screen, and the status has its own line.
+
 ## Web 5.17.0 - 2026-12-13
 - Web **low-disk and high-load alerts** by ntfy, SMS, email, Discord and Slack: one message when a disk passes the limit (90% full) or a server's CPU or RAM stays over 90% for 10 minutes, and one when it is over. No repeats, also not after a restart. Limits are in App Settings (0 = off); switch the messages on or off under Notifications > Alert Triggers. They are on by default if you already have alerts set up.
 - Web: busy servers also show in the pop-up and in the red list on the console.

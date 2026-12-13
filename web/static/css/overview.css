@@ -125,7 +125,26 @@ body.light .ov-header { background:#e2e8f0; }
     .charts { grid-template-columns:repeat(2,1fr); grid-template-rows:none; }
     .chart-box { height:240px; }
 }
+@media (max-width:900px){
+    /* Phones and tablets: name, status and buttons each get their own row */
+    .ov-header { flex-wrap:wrap; gap:0.45rem; padding:0.5rem 0.75rem; }
+    .ov-brand, .ov-actions { width:100%; }
+    .ov-brand .sig { font-size:1.2rem; }
+    .ov-brand h1 { font-size:0.95rem; white-space:nowrap; }
+    .ov-brand .sub, .ov-actions .next-scan { display:none; }
+    .ov-header .health-pill { width:100%; max-width:none; justify-content:center; }
+    .ov-actions { gap:0.4rem; }
+    .ov-actions .btn { flex:1 1 auto; justify-content:center; white-space:nowrap; padding:0.5rem 0.4rem; }
+}
 @media (max-width:760px){
     .charts { grid-template-columns:1fr; }
     .chart-span2 { grid-column:auto; }
+    .up-name { width:85px; }
+    .up-blocks { gap:1px; }
+    .up-blocks i { border-radius:0; }
+    .up-pct { width:62px; }
+    .chart-card h2 { flex-wrap:wrap; }
+}
+@media (max-width:360px){
+    .up-blocks { gap:0; }
 }
