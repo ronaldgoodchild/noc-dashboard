@@ -35,6 +35,7 @@ async function fetchStatus() {
         renderSidebar();
         renderCards();
         renderSummary();
+        renderInternet();
         renderLog();
         updateTagFilter();
         countdown = data.summary.scan_interval || 30;
@@ -246,6 +247,60 @@ function setFilter(type, value) {
     renderCards();
 }
 
+// ─── Right Rail: Internet ──────────────────────────────────────────────────
+function renderInternet() {
+    const body = document.getElementById('internetBody');
+    if (!body) return;
+    const net = state.summary && state.summary.internet;
+    if (!net) {
+        body.innerHTML = '<div class="rail-sub">No speed test run yet</div>';
+        return;
+    }
+    // Sparkline from persisted server-side history (download Mbps over time)
+    const hist = (state.summary.internet_history || []).map(h => h.down);
+    const maxDown = Math.max(1, ...hist);
+    const bars = hist.map(d =>
+        `<div style="height:${Math.max(6, Math.round(d / maxDown * 100))}%;" title="${d} Mbps"></div>`
+    ).join('');
+
+    body.innerHTML = `
+        <div class="rail-big">${net.down} <span class="unit">Mbps ↓</span></div>
+        <div class="rail-sub">${net.up} Mbps ↑ &nbsp;·&nbsp; ${net.ping} ms</div>
+        <div class="rail-sub" style="margin-top:0.2rem;">${escHtml(net.server || '')}</div>
+        <div class="rail-spark">${bars}</div>
+        <div class="rail-sub" style="margin-top:0.35rem;font-size:0.66rem;">Last: ${escHtml(net.ts || '')}</div>`;
+}
+
+async function railSpeedTest(btn) {
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '⏳ Testing… (~25s)';
+    try {
+        const res = await api('/api/speedtest', { method: 'POST' });
+        if (res.error) {
+            toast('❌ ' + res.error, 'error');
+        } else {
+            // Update immediately, then let the next poll keep it fresh
+            state.summary = state.summary || {};
+            const entry = {
+                down: res.download_mbps, up: res.upload_mbps,
+                ping: res.ping_ms, server: res.server,
+                ts: new Date().toLocaleString(),
+            };
+            state.summary.internet = entry;
+            state.summary.internet_history = [...(state.summary.internet_history || []), entry].slice(-12);
+            renderInternet();
+            toast('✅ Speed test complete', 'success');
+        }
+    } catch (e) {
+        toast('❌ Speed test failed: ' + e, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+    }
+}
+
+// ─── Side panel toggles ────────────────────────────────────────────────────
 function toggleSidebar() { document.getElementById('sidebar').classList.toggle('collapsed'); }
 function toggleRail()    { document.getElementById('rightRail').classList.toggle('collapsed'); }
 
@@ -1798,7 +1853,7 @@ function showAbout() {
         '📊  System info — CPU, RAM, disk (Synology, ZimaOS, agents)',
         '⚡  Wake-on-LAN & remote power control',
         '🖥️  RDP file generation & RustDesk integration',
-        '🚀  Internet speed test',
+        '🚀  Internet speed test with history',
         '💾  Auto zip backups & restore',
         '📦  JSON config import / export',
         '🏷️  Tags, groups, search & filter',

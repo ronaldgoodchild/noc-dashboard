@@ -11,6 +11,7 @@ noc_settings.json
 noc_servers.json
 noc_sms*.json
 noc_status*.json
+noc_speedtest*.json
 noc_agent_settings.json
 noc_events*.log
 backups/

@@ -75,6 +75,8 @@ On first run the web app **generates a random admin password** and prints it in 
 
 **Agent** (on each PC you want CPU/RAM/disk stats from): `pip install psutil` then `python web/noc_agent.py` - it prints an API key on first run to paste into the server card.
 
+**Speed test:** `speedtest-cli` (installed with the requirements) uses a single connection and reads low on fast lines. For accurate numbers install the official [Ookla Speedtest CLI](https://www.speedtest.net/apps/cli) (check its licence first) as `speedtest` on the PATH or as `/usr/local/bin/speedtest-ookla`; the app uses it automatically.
+
 ## Security notes
 
 - Server lists, share passwords and SMS/email settings are stored in **plain-text JSON** next to the app and are git-ignored. Never commit or share them. (Moving secrets into an encrypted store is on the [roadmap](ROADMAP.md).)
