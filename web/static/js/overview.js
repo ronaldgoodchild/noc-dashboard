@@ -139,72 +139,88 @@ function baseOpts(extra){ return Object.assign({ responsive:true, maintainAspect
     scales:{ x:{ ticks:{color:tickColor(),font:{size:10}}, grid:{color:gridColor()} },
              y:{ ticks:{color:tickColor(),font:{size:10}}, grid:{color:gridColor()}, beginAtZero:true } } }, extra||{}); }
 
-const slowest=nodes=>nodes.filter(n=>!n.in_maintenance).sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,16);
-const respColor=n=>!n.online?cssVar('--red'):((n.ms||0)>100?cssVar('--yellow'):cssVar('--green'));
+const slowest=nodes=>nodes.filter(n=>n.online&&!n.in_maintenance&&!n.chart_hidden).sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,16);
+const respColor=n=>(n.ms||0)>100?cssVar('--yellow'):cssVar('--green');
 const diskColor=d=>d.used_pct>=90?cssVar('--red'):(d.used_pct>=75?cssVar('--yellow'):cssVar('--green'));
+
+// Servers up / down / in maintenance for each group, in the order of the server list
+function groupCounts(nodes){
+    const map=new Map();
+    nodes.forEach(n=>{ const g=n.group||'Ungrouped'; if(!map.has(g))map.set(g,{up:0,down:0,maint:0});
+        map.get(g)[n.in_maintenance?'maint':(n.online?'up':'down')]++; });
+    return map;
+}
+
+// One strip per group: each block is a slice of time, red when something in the group was down
+const UP_BLOCKS=48;
+function renderUptime(data){
+    const hist=data.metrics_history||[], size=Math.max(1,Math.ceil(hist.length/UP_BLOCKS));
+    const slices=[]; for(let end=hist.length;end>0;end-=size) slices.unshift(hist.slice(Math.max(0,end-size),end));
+    const blank='<i></i>'.repeat(UP_BLOCKS-slices.length);
+    document.getElementById('upNote').textContent=hist.length?'since '+hist[0].ts:'waiting for the first scan';
+    document.getElementById('upRows').innerHTML=[...groupCounts(data.nodes||[])].map(([g,c])=>{
+        let bad=0;
+        const blocks=slices.map(sl=>{
+            const down=new Set(); sl.forEach(h=>(h.down||[]).forEach(([gr,name])=>{ if(gr===g)down.add(name); }));
+            const span=sl[0].ts===sl[sl.length-1].ts?sl[0].ts:sl[0].ts+' to '+sl[sl.length-1].ts;
+            return '<i class="'+(down.size?'bad':'ok')+'" title="'+escAttr(span+' · '+(down.size?'Down: '+[...down].join(', '):'all up'))+'"></i>';
+        }).join('');
+        hist.forEach(h=>{ if((h.down||[]).some(([gr])=>gr===g))bad++; });
+        const pct=hist.length?Math.floor(1000*(hist.length-bad)/hist.length)/10:null;
+        const now=c.down?c.down+' down':'all up';
+        return '<div class="up-row"><span class="up-name" title="'+escAttr(g)+'">'+escHtml(g)+'</span><span class="up-blocks">'+blank+blocks+'</span><span class="up-pct" style="color:var('+(c.down?'--red':'--green')+')">'+(pct==null?'—':pct+'%')+'<small>'+now+'</small></span></div>';
+    }).join('');
+}
+
+function renderNetBars(history){
+    const h=history||[], max=Math.max(1,...h.map(t=>t.down||0));
+    document.getElementById('netBars').innerHTML=h.map(t=>'<i style="height:'+Math.max(4,Math.round(100*(t.down||0)/max))+'%" title="'+escAttr((t.ts||'')+' · '+t.down+' Mbps down')+'"></i>').join('');
+}
+
+const chartSets={
+    groups:d=>{ const g=[...groupCounts(d.nodes||[])], set=(label,k,color)=>({label,data:g.map(([,c])=>c[k]),backgroundColor:cssVar(color)});
+        return { labels:g.map(([n])=>n), datasets:[set('Online','up','--green'),set('Down','down','--red'),set('Maintenance','maint','--accent')] }; },
+    hosts:d=>{ const h=d.hosts||[]; return { labels:h.map(x=>x.name), datasets:[
+        {label:'CPU %',data:h.map(x=>x.cpu),backgroundColor:cssVar('--orange')},{label:'RAM %',data:h.map(x=>x.ram),backgroundColor:cssVar('--purple')}] }; },
+    resp:d=>{ const s=slowest(d.nodes||[]); return { labels:s.map(n=>n.name), datasets:[{label:'ms',data:s.map(n=>n.ms),backgroundColor:s.map(respColor)}] }; },
+    disk:d=>{ const s=d.disks||[]; return { labels:s.map(x=>x.name), datasets:[{label:'Used %',data:s.map(x=>x.used_pct),backgroundColor:s.map(diskColor)}] }; },
+};
+const CHART_IDS={groups:'chGroups',hosts:'chHosts',resp:'chResp',disk:'chDisk'};
+const hasData=d=>({ groups:true, resp:true, hosts:!!(d.hosts||[]).length, disk:!!(d.disks||[]).length });
 
 function buildCharts(data){
     if(!window.Chart){ document.getElementById('chartNote').hidden=false; return; }
-    const s=data.summary, hist=data.metrics_history||[], nodes=data.nodes||[], disks=data.disks||[];
-    const labels=hist.map(h=>h.ts);
-
-    charts.status=new Chart(document.getElementById('chStatus'),{ type:'doughnut',
-        data:{ labels:['Online','Offline','Maintenance'], datasets:[{ data:[s.online,s.offline,s.maintenance],
-            backgroundColor:[cssVar('--green'),cssVar('--red'),cssVar('--accent')], borderWidth:0 }] },
-        options:{ responsive:true, maintainAspectRatio:false, cutout:'62%',
-            plugins:{ legend:{ position:'bottom', labels:{color:tickColor(),boxWidth:12,font:{size:11}} } } } });
-
-    charts.cpuram=new Chart(document.getElementById('chCpuRam'),{ type:'line',
-        data:{ labels, datasets:[
-            { label:'CPU %', data:hist.map(h=>h.cpu_avg), borderColor:cssVar('--orange'), backgroundColor:'rgba(249,115,22,0.10)', tension:0.3, fill:true, spanGaps:true },
-            { label:'RAM %', data:hist.map(h=>h.ram_avg), borderColor:cssVar('--purple'), backgroundColor:'rgba(168,85,247,0.10)', tension:0.3, fill:true, spanGaps:true } ] },
-        options:baseOpts({ scales:{ x:{ticks:{color:tickColor(),font:{size:10}},grid:{color:gridColor()}}, y:{min:0,max:100,ticks:{color:tickColor(),font:{size:10}},grid:{color:gridColor()}} } }) });
-
-    charts.online=new Chart(document.getElementById('chOnline'),{ type:'line',
-        data:{ labels, datasets:[{ label:'Online', data:hist.map(h=>h.online), borderColor:cssVar('--green'),
-            backgroundColor:'rgba(34,197,94,0.15)', stepped:true, fill:true }] },
-        options:baseOpts({ scales:{ x:{ticks:{color:tickColor(),font:{size:10}},grid:{color:gridColor()}}, y:{beginAtZero:true,suggestedMax:(s.total||1),ticks:{stepSize:1,color:tickColor(),font:{size:10}},grid:{color:gridColor()}} } }) });
-
-    const sorted=slowest(nodes);
-    charts.resp=new Chart(document.getElementById('chResp'),{ type:'bar',
-        data:{ labels:sorted.map(n=>n.name), datasets:[{ label:'ms', data:sorted.map(n=>n.online?n.ms:0),
-            backgroundColor:sorted.map(respColor), borderWidth:0 }] },
-        options:baseOpts({ indexAxis:'y', plugins:{legend:{display:false}} }) });
-
-    if(disks.length){
-        charts.disk=new Chart(document.getElementById('chDisk'),{ type:'bar',
-            data:{ labels:disks.map(d=>d.name), datasets:[{ label:'Used %', data:disks.map(d=>d.used_pct),
-                backgroundColor:disks.map(diskColor), borderWidth:0 }] },
-            options:baseOpts({ indexAxis:'y',
-                plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:(c)=>{ const d=((window._lastData||{}).disks||[])[c.dataIndex]||{};
-                    return ' '+d.used_pct+'% used'+(d.free_gb!=null?'  ·  '+d.free_gb+' GB free':'')+(d.total_gb!=null?' / '+d.total_gb+' GB':''); } } } },
-                scales:{ x:{min:0,max:100,ticks:{color:tickColor(),font:{size:10}},grid:{color:gridColor()}},
-                         y:{ticks:{color:tickColor(),font:{size:10}},grid:{color:gridColor()}} } }) });
-    }
-    document.getElementById('diskEmpty').hidden=!!disks.length;
-    document.getElementById('chDisk').hidden=!disks.length;
+    const ticks={color:tickColor(),font:{size:10}}, grid={color:gridColor()}, has=hasData(data);
+    // autoSkip off: every bar keeps its name
+    const scales=(x,y)=>({ x:Object.assign({beginAtZero:true,ticks,grid},x), y:Object.assign({ticks:Object.assign({autoSkip:false},ticks),grid:{display:false}},y) });
+    const pct={min:0,max:100}, noLegend={legend:{display:false}};
+    const extra={
+        groups:{ scales:scales({stacked:true,ticks:Object.assign({precision:0},ticks)},{stacked:true}) },
+        hosts:{ scales:scales(pct) },
+        resp:{ plugins:noLegend, scales:scales() },
+        disk:{ scales:scales(pct), plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:c=>{ const d=((window._lastData||{}).disks||[])[c.dataIndex]||{};
+            return ' '+d.used_pct+'% used'+(d.free_gb!=null?'  ·  '+d.free_gb+' GB free':'')+(d.total_gb!=null?' / '+d.total_gb+' GB':''); } } } } },
+    };
+    Object.keys(CHART_IDS).filter(k=>has[k]).forEach(k=>{
+        charts[k]=new Chart(document.getElementById(CHART_IDS[k]),{ type:'bar', data:chartSets[k](data),
+            options:baseOpts(Object.assign({indexAxis:'y',datasets:{bar:{borderRadius:3,maxBarThickness:26}}},extra[k])) });
+    });
+    for(const [k,id] of [['disk','diskEmpty'],['hosts','hostEmpty']]){ document.getElementById(id).hidden=has[k]; document.getElementById(CHART_IDS[k]).hidden=!has[k]; }
 }
 
 function destroyCharts(){ Object.keys(charts).forEach(k=>{ try{charts[k].destroy();}catch(e){} delete charts[k]; }); }
 function refreshChartTheme(){ destroyCharts(); if(window._lastData) buildCharts(window._lastData); }
 
 // Refresh the existing charts in place: rebuilding them replayed every grow-in animation on each refresh
-function updateCharts(data){
-    const s=data.summary, hist=data.metrics_history||[], labels=hist.map(h=>h.ts);
-    const put=(c,lab,...sets)=>{ if(lab) c.data.labels=lab; sets.forEach((d,i)=>{ c.data.datasets[i].data=d; }); };
-    put(charts.status,null,[s.online,s.offline,s.maintenance]);
-    put(charts.cpuram,labels,hist.map(h=>h.cpu_avg),hist.map(h=>h.ram_avg));
-    put(charts.online,labels,hist.map(h=>h.online));
-    const sorted=slowest(data.nodes||[]);
-    put(charts.resp,sorted.map(n=>n.name),sorted.map(n=>n.online?n.ms:0));
-    charts.resp.data.datasets[0].backgroundColor=sorted.map(respColor);
-    if(charts.disk){ const d=data.disks||[]; put(charts.disk,d.map(x=>x.name),d.map(x=>x.used_pct)); charts.disk.data.datasets[0].backgroundColor=d.map(diskColor); }
-    Object.values(charts).forEach(c=>c.update('none'));   // 'none' = no animation
-}
 function renderCharts(data){
-    // first draw, no Chart.js, or storage numbers appearing / disappearing: build; otherwise update in place
-    if(!window.Chart||!charts.status||!!charts.disk!==!!(data.disks||[]).length){ destroyCharts(); buildCharts(data); }
-    else updateCharts(data);
+    const has=hasData(data);
+    if(!window.Chart||Object.keys(CHART_IDS).some(k=>has[k]!==!!charts[k])){ destroyCharts(); buildCharts(data); return; }
+    for(const k in charts){
+        const next=chartSets[k](data);
+        charts[k].data.labels=next.labels;
+        next.datasets.forEach((d,i)=>Object.assign(charts[k].data.datasets[i],d));
+        charts[k].update('none');   // 'none' = no animation
+    }
 }
 
 async function loadOverview(){
@@ -215,7 +231,10 @@ async function loadOverview(){
         renderKpis(data.summary,data.nodes);
         showProblemPopup(data.problems);
         renderSpeedTest(data.summary.internet);
-        if(!document.getElementById('calModal').classList.contains('open')){ calData=data.calendar||{}; renderCalendar(); }
+        renderNetBars(data.summary.internet_history);
+        renderUptime(data);
+        const cal=document.getElementById('calModal');   // only there when the calendar is turned on
+        if(cal&&!cal.classList.contains('open')){ calData=data.calendar||{}; renderCalendar(); }
         renderCharts(data);
     }catch(e){ console.error('overview load failed',e); }
 }

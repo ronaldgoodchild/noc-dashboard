@@ -1545,6 +1545,11 @@ function serverFormHtml(n) {
             </div>
         </div>
 
+        <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
+            <input type="checkbox" id="sf_chart_hidden" ${n.chart_hidden ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;">
+            Leave this one out of the Overview response time graph (it is still watched)
+        </label>
+
         <div class="form-row"><label>MAC Address (for WOL)</label><input id="sf_mac" value="${escAttr(n.mac||'')}"></div>
         <div class="form-row"><label>RustDesk ID</label>
             <input id="sf_rustdesk" value="${escAttr(n.rustdesk_id||'')}" placeholder="Peer ID (e.g. 123456789) or leave blank to use IP">
@@ -1606,6 +1611,7 @@ async function saveServer(idx) {
         api_key: document.getElementById('sf_api_key').value.trim(),
         icon:        document.getElementById('sf_icon').value.trim(),
         show_sysmon: document.getElementById('sf_sysmon').checked,
+        chart_hidden: document.getElementById('sf_chart_hidden').checked,
         card_color:  document.getElementById('sf_color').value,
         notes:       document.getElementById('sf_notes').value.trim(),
         rustdesk_id: document.getElementById('sf_rustdesk').value.trim(),
@@ -2153,6 +2159,11 @@ async function showAppSettings() {
         <div class="form-row"><label>Low disk warning <span style="font-size:0.68rem;color:var(--text-dim)">(% full, 0 = off)</span></label>
             <input id="s_disk_alert_pct" type="number" min="0" max="100" value="${s.disk_alert_pct ?? 90}"></div>
 
+        <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
+            <input type="checkbox" id="s_show_calendar" ${s.show_calendar ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;">
+            📅 Show the calendar on the Overview page
+        </label>
+
         <div class="form-row"><label>RDP Button</label>
             <select id="s_rdp_button">
                 <option value="file"${s.rdp_button === 'link' ? '' : ' selected'}>Download an .rdp file (works everywhere)</option>
@@ -2180,6 +2191,7 @@ async function saveAppSettings() {
         ping_timeout:  parseInt(document.getElementById('s_ping_timeout').value) || 2,
         port:          parseInt(document.getElementById('s_port').value) || 8082,
         rdp_button:    document.getElementById('s_rdp_button').value,
+        show_calendar: document.getElementById('s_show_calendar').checked,
         disk_alert_pct: Math.min(100, Math.max(0, parseInt(document.getElementById('s_disk_alert_pct').value) || 0)),
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }

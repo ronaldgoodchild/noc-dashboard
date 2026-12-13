@@ -61,6 +61,20 @@ body.light .ov-header { background:#e2e8f0; }
 .net-meta b { color:var(--text); font-weight:600; }
 .net-status { font-weight:600; }
 .net-card-body .btn { align-self:flex-start; }
+.net-bars { display:flex; align-items:flex-end; gap:3px; flex:1; min-height:24px; max-height:90px; }
+.net-bars i { flex:1; background:var(--accent); opacity:.55; border-radius:2px 2px 0 0; }
+.net-bars i:last-child { opacity:1; }
+/* Uptime by group */
+.h2-note { margin-left:auto; text-transform:none; font-weight:400; font-size:0.68rem; color:var(--text-dim); }
+.up-box { display:flex; flex-direction:column; justify-content:space-evenly; gap:4px; overflow:auto; }
+.up-row { display:flex; align-items:center; gap:0.6rem; font-size:0.75rem; }
+.up-name { width:105px; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.up-blocks { flex:1; display:flex; gap:2px; height:22px; min-width:0; }
+.up-blocks i { flex:1; border-radius:2px; background:rgba(148,163,184,0.15); }
+.up-blocks i.ok { background:var(--green); }
+.up-blocks i.bad { background:var(--red); }
+.up-pct { width:84px; flex-shrink:0; font-weight:700; }
+.up-pct small { display:block; font-weight:400; color:var(--text-dim); font-size:0.62rem; }
 /* Calendar */
 .cal-nav { background:transparent; border:1px solid var(--card-border); color:var(--text-dim);
     border-radius:5px; width:20px; height:20px; line-height:1; font-size:0.8rem; cursor:pointer; padding:0; }

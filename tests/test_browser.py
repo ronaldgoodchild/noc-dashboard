@@ -241,17 +241,23 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator("#healthPillText")).to_have_text("1 server down: Ghost Router", timeout=45000)
         expect(self.page.locator("#kpi-online")).to_have_text("1/2")
         expect(self.page.locator("#kpi-ms")).to_contain_text("ms")
-        for chart in ("#chStatus", "#chCpuRam", "#chOnline", "#chResp"):
+        for chart in ("#chGroups", "#upRows", "#chResp"):
             expect(self.page.locator(chart)).to_be_visible()
         expect(self.page.locator("#diskEmpty")).to_be_visible()       # no server reports disks here
+        expect(self.page.locator(".up-row")).to_have_count(2)
+        expect(self.page.locator(".up-row").nth(1).locator("i.bad").last).to_have_attribute("title", re.compile("Down: Ghost Router"))
         self.page.get_by_role("button", name="Refresh").click()       # second draw updates in place
         self.page.locator("#themeToggle").click()
         self.assertEqual(self.js_errors, [])
 
     def test_calendar_item_survives_a_reload(self):
-        self._quiet()
-        self._login()
-        self.page.wait_for_url(self.base + "/")
+        self._open_console()                                           # the calendar starts turned off
+        self.page.get_by_role("button", name="Setup").click()
+        self.page.get_by_role("button", name="App Settings").click()
+        self.page.check("#s_show_calendar")
+        self.page.get_by_role("button", name="Save Settings").click()
+        expect(self.page.locator(".modal")).to_have_count(0)
+        self.page.goto(self.base + "/")
         self.page.locator(".cal-day.today").click()
         self.page.fill("#calText", "Patch <b>night</b>")
         with self.page.expect_response("**/api/calendar"):
