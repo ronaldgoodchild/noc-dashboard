@@ -50,8 +50,20 @@ import subprocess
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
-import tkinter as tk
-from tkinter import ttk
+# The GUI is optional: without a display (headless server) only the HTTP agent runs.
+_HEADLESS = "--headless" in sys.argv or (
+    platform.system() not in ("Windows", "Darwin")
+    and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")))
+if not _HEADLESS:
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+    except ImportError:
+        _HEADLESS = True
+if _HEADLESS:
+    # The widget classes below still need base classes to inherit from.
+    class tk:  # noqa: N801
+        Canvas = Tk = Toplevel = object
 
 try:
     import psutil
@@ -1268,10 +1280,18 @@ def main():
     print(f"    http://{display_ip}:{CFG['port']}/health")
     print(f"    http://{display_ip}:{CFG['port']}/info?key=...")
     print()
-    print("  Desktop widget is opening...")
-    print("=" * 58)
 
-    App().run()
+    if _HEADLESS:
+        print("  Running in HEADLESS mode (no GUI — HTTP agent only)")
+        print("=" * 58)
+        collector = Collector()
+        collector.start()
+        server = AgentServer(collector)
+        server.run()   # blocks forever
+    else:
+        print("  Desktop widget is opening...")
+        print("=" * 58)
+        App().run()
 
 
 if __name__ == "__main__":
