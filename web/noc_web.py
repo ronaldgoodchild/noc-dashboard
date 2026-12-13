@@ -52,6 +52,7 @@ SETTINGS_FILE   = os.path.join(DATA_DIR, "noc_settings.json")
 SERVERS_FILE    = os.path.join(DATA_DIR, "noc_servers.json")
 SMS_CONFIG_FILE = os.path.join(DATA_DIR, "noc_sms.json")
 SPEEDTEST_FILE  = os.path.join(DATA_DIR, "noc_speedtest.json")
+CALENDAR_FILE   = os.path.join(DATA_DIR, "noc_calendar.json")
 CAMERAS_FILE    = os.path.join(DATA_DIR, "noc_cameras.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
 STATUS_FILE = os.path.join(DATA_DIR, "noc_status.json")
@@ -237,6 +238,34 @@ def _save_speedtest_history():
 
 
 _load_speedtest_history()
+
+# ── Calendar / scheduled-events store ───────────────────────────────────────
+calendar_events = {}      # "YYYY-MM-DD" -> [ {type, text}, ... ]
+
+
+def _load_calendar():
+    global calendar_events
+    if os.path.exists(CALENDAR_FILE):
+        try:
+            with open(CALENDAR_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            calendar_events = data if isinstance(data, dict) else {}
+        except Exception:
+            calendar_events = {}
+
+
+def _save_calendar():
+    try:
+        with open(CALENDAR_FILE, "w", encoding="utf-8") as f:
+            json.dump(calendar_events, f, indent=2, ensure_ascii=False)
+        return True
+    except OSError as e:
+        log_event(f"Calendar save error: {e}", "ERROR")
+        return False
+
+
+_load_calendar()
+
 
 # ─── Config Persistence ─────────────────────────────────────────────────────
 
@@ -2042,7 +2071,40 @@ def api_overview():
         "metrics_history": list(metrics_history),
         "nodes": node_list,
         "disks": disks,
+        "calendar": calendar_events,
     })
+
+
+@app.route("/api/calendar", methods=["GET", "POST"])
+@login_required
+def api_calendar():
+    """Get all scheduled events, or replace the events for one date."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        date = str(data.get("date") or "").strip()
+        events = data.get("events", [])
+        try:
+            datetime.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            return jsonify({"error": "date must look like 2026-01-31"}), 400
+        # sanitise
+        clean = []
+        for e in events if isinstance(events, list) else []:
+            if not isinstance(e, dict):
+                continue
+            text = str(e.get("text", "")).strip()[:200]
+            if not text:
+                continue
+            clean.append({"type": str(e.get("type", "Note"))[:20], "text": text})
+        if clean:
+            calendar_events[date] = clean
+        else:
+            calendar_events.pop(date, None)
+        if not _save_calendar():
+            return jsonify({"error": "Could not save the calendar"}), 500
+        log_event(f"📅 Calendar updated for {date} ({len(clean)} item(s))", "INFO")
+        return jsonify({"ok": True, "date": date, "events": calendar_events.get(date, [])})
+    return jsonify({"calendar": calendar_events})
 
 
 @app.route("/api/status")

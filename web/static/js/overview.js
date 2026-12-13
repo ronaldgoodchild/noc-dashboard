@@ -59,6 +59,81 @@ async function runOverviewSpeedTest(btn){
     finally{ btn.disabled=false; btn.textContent=orig; }
 }
 
+// ─── Calendar (scheduled maintenance / notes) ──────────────────────────────
+function escHtml(s){ const d=document.createElement('div'); d.textContent=(s==null?'':s); return d.innerHTML; }
+function escAttr(s){ return String(s==null?'':s).replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+const CAL_COLORS={ Maintenance:'--orange', Upgrade:'--accent', Reminder:'--purple', Note:'--text-dim' };
+const CAL_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+let calData={};
+let calState=(()=>{ const d=new Date(); return {y:d.getFullYear(), m:d.getMonth()}; })();
+let calModalDate=null;
+function calFmt(y,m,d){ return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'); }
+
+function renderCalendar(){
+    const grid=document.getElementById('calGrid'); if(!grid) return;
+    document.getElementById('calTitle').textContent=CAL_MONTHS[calState.m]+' '+calState.y;
+    const first=new Date(calState.y,calState.m,1).getDay();
+    const days=new Date(calState.y,calState.m+1,0).getDate();
+    const t=new Date(); const tStr=calFmt(t.getFullYear(),t.getMonth(),t.getDate());
+    let html='';
+    for(let i=0;i<first;i++) html+='<div class="cal-day empty"></div>';
+    for(let d=1;d<=days;d++){
+        const ds=calFmt(calState.y,calState.m,d);
+        const ev=calData[ds]||[];
+        const has=ev.length>0;
+        const dot=has?'<span class="d-dot" style="background:var('+(CAL_COLORS[ev[0].type]||'--orange')+');"></span>':'';
+        const cnt=ev.length>1?'<span class="d-cnt">'+ev.length+'</span>':'';
+        const title=has?ev.map(e=>e.type+': '+e.text).join(' | '):'';
+        html+='<div class="cal-day'+(has?' has':'')+(ds===tStr?' today':'')+'" title="'+escAttr(title)+'" onclick="openCalDay(\''+ds+'\')"><span class="d-num">'+d+'</span>'+dot+cnt+'</div>';
+    }
+    grid.innerHTML=html;
+}
+function calShift(n){ let m=calState.m+n,y=calState.y; if(m<0){m=11;y--;} if(m>11){m=0;y++;} calState={y,m}; renderCalendar(); }
+function calToday(){ const d=new Date(); calState={y:d.getFullYear(),m:d.getMonth()}; renderCalendar(); }
+
+function openCalDay(ds){
+    calModalDate=ds;
+    const dt=new Date(ds+'T00:00:00');
+    document.getElementById('calModalDate').textContent='📅 '+dt.toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+    document.getElementById('calText').value='';
+    renderCalModalList();
+    document.getElementById('calModal').classList.add('open');
+    setTimeout(()=>{ const t=document.getElementById('calText'); if(t)t.focus(); },50);
+}
+function closeCalModal(){ document.getElementById('calModal').classList.remove('open'); }
+function renderCalModalList(){
+    const list=document.getElementById('calModalList');
+    const ev=calData[calModalDate]||[];
+    if(!ev.length){ list.innerHTML='<div class="cal-empty">Nothing scheduled. Add an item below.</div>'; return; }
+    list.innerHTML=ev.map((e,i)=>{ const col=cssVar(CAL_COLORS[e.type]||'--text-dim');
+        return '<div class="cal-item"><span class="ci-type" style="background:'+col+'22;color:'+col+';">'+escHtml(e.type)+'</span><span class="ci-text">'+escHtml(e.text)+'</span><button class="ci-del" title="Delete" onclick="calDelete('+i+')">🗑</button></div>';
+    }).join('');
+}
+async function saveCalDate(){
+    const events=calData[calModalDate]||[];
+    const err=document.getElementById('calErr');
+    try{
+        const r=await fetch('/api/calendar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:calModalDate,events})});
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        err.textContent='';
+    }catch(e){ err.textContent='❌ Not saved: '+e.message; }
+}
+function calAdd(){
+    const type=document.getElementById('calType').value;
+    const text=document.getElementById('calText').value.trim();
+    if(!text) return;
+    if(!calData[calModalDate]) calData[calModalDate]=[];
+    calData[calModalDate].push({type,text});
+    document.getElementById('calText').value='';
+    renderCalModalList(); renderCalendar(); saveCalDate();
+}
+function calDelete(i){
+    if(!calData[calModalDate]) return;
+    calData[calModalDate].splice(i,1);
+    if(!calData[calModalDate].length) delete calData[calModalDate];
+    renderCalModalList(); renderCalendar(); saveCalDate();
+}
+
 function baseOpts(extra){ return Object.assign({ responsive:true, maintainAspectRatio:false,
     plugins:{ legend:{ labels:{ color:tickColor(), boxWidth:12, font:{size:11} } } },
     scales:{ x:{ ticks:{color:tickColor(),font:{size:10}}, grid:{color:gridColor()} },
@@ -139,6 +214,7 @@ async function loadOverview(){
         window._lastData=data; scanInterval=data.summary.scan_interval||30; countdown=scanInterval;
         renderKpis(data.summary,data.nodes);
         renderSpeedTest(data.summary.internet);
+        if(!document.getElementById('calModal').classList.contains('open')){ calData=data.calendar||{}; renderCalendar(); }
         renderCharts(data);
     }catch(e){ console.error('overview load failed',e); }
 }

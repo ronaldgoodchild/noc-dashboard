@@ -2129,6 +2129,7 @@ function showAbout() {
         '🖥️  RDP file generation & RustDesk integration',
         '🚀  Internet speed test with history',
         '💾  Auto zip backups & restore',
+        '🗓️  Calendar / maintenance event planner',
         '📹  Camera grid (link out, embedded page, HLS or MJPEG)',
         '📦  JSON config import / export',
         '🏷️  Tags, groups, search & filter',

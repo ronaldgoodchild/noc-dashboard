@@ -45,6 +45,20 @@
         <div class="chart-card"><h2>🗂️ Server status</h2><div class="chart-box"><canvas id="chStatus"></canvas></div></div>
         <div class="chart-card"><h2>🖥 CPU &amp; RAM (avg) over time</h2><div class="chart-box"><canvas id="chCpuRam"></canvas></div></div>
         <div class="chart-card"><h2>🟢 Online servers over time</h2><div class="chart-box"><canvas id="chOnline"></canvas></div></div>
+        <div class="chart-card">
+            <h2>📅 <span id="calTitle">Calendar</span>
+                <span style="margin-left:auto; display:flex; gap:4px;">
+                    <button class="cal-nav" onclick="calShift(-1)" title="Previous month">‹</button>
+                    <button class="cal-nav" onclick="calToday()" title="This month">•</button>
+                    <button class="cal-nav" onclick="calShift(1)" title="Next month">›</button>
+                </span>
+            </h2>
+            <div class="cal-box">
+                <div class="cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+                <div class="cal-grid" id="calGrid"></div>
+            </div>
+        </div>
+
         <div class="chart-card"><h2>💾 Storage usage (%)</h2><div class="chart-box"><canvas id="chDisk"></canvas><div class="empty" id="diskEmpty" hidden>No server reports its disks yet<br><span style="font-size:0.7rem;">(NAS, Glances or noc-agent)</span></div></div></div>
         <div class="chart-card chart-span2"><h2>⚡ Response time by server (ms)</h2><div class="chart-box"><canvas id="chResp"></canvas></div></div>
 
@@ -63,6 +77,27 @@
                 </div>
                 <button class="btn btn-primary" id="stBtn" onclick="runOverviewSpeedTest(this)">🚀 Run speed test</button>
             </div>
+        </div>
+    </div>
+</div>
+
+<div class="cal-modal" id="calModal" onclick="if(event.target===this)closeCalModal()">
+    <div class="cal-modal-card">
+        <div class="cal-modal-head">
+            <h3 id="calModalDate">Date</h3>
+            <button onclick="closeCalModal()">✕ Close</button>
+        </div>
+        <div id="calModalList"></div>
+        <div id="calErr" style="color:var(--red);font-size:0.75rem;"></div>
+        <div class="cal-add">
+            <select id="calType">
+                <option>Maintenance</option>
+                <option>Upgrade</option>
+                <option>Reminder</option>
+                <option>Note</option>
+            </select>
+            <input id="calText" maxlength="200" placeholder="e.g. Windows 11 update" onkeydown="if(event.key==='Enter')calAdd()">
+            <button class="btn btn-primary" onclick="calAdd()">➕ Add</button>
         </div>
     </div>
 </div>
