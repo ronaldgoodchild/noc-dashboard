@@ -14,16 +14,18 @@ Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processe
 ## Screenshots
 
 ![Demo](docs/screenshots/demo.gif)
-*Web edition: live monitoring, light/dark theme, card and list views, live ping*
+*Web edition: Overview, server details, an outage with the pop-up, light theme. [Watch the full 90-second tour](https://www.bayareatech.com/apps/noc-dashboard.html).*
 
-![Desktop edition (Tkinter) - sample targets](docs/screenshots/desktop.png)
-*Desktop edition (Tkinter) - sample targets*
+![Web edition: the Overview page](docs/screenshots/web.png)
+*Web edition: the Overview page with 30 days of history*
 
-![Web edition (Flask) - sample targets](docs/screenshots/web.png)
-*Web edition (Flask): the Overview page - sample targets*
+| | |
+|---|---|
+| ![Pop-up when a server goes down](docs/screenshots/web-popup.png)<br>*Pop-up for outages and full disks* | ![Problems in red at the top of the console](docs/screenshots/web-attention.png)<br>*Problems go to the top in red* |
+| ![Console with all groups open](docs/screenshots/web-console.png)<br>*The server console* | ![CPU, RAM, disks and containers of one server](docs/screenshots/web-details.png)<br>*Live details of one server (Glances)* |
+| ![Report of one server with its outages](docs/screenshots/web-report.png)<br>*Server report with recent outages* | ![Desktop edition (Tkinter)](docs/screenshots/desktop.png)<br>*Desktop edition (Tkinter)* |
 
-![Web edition console - sample targets](docs/screenshots/web-console.png)
-*Web edition (Flask): the server console - sample targets*
+The web edition pictures use made-up servers.
 
 ## Download (Windows desktop edition)
 
