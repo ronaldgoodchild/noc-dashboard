@@ -11,6 +11,7 @@ import argparse
 import sys
 import json
 import time
+import uuid
 import socket
 import platform
 import subprocess
@@ -45,6 +46,7 @@ SETTINGS_FILE   = os.path.join(DATA_DIR, "noc_settings.json")
 SERVERS_FILE    = os.path.join(DATA_DIR, "noc_servers.json")
 SMS_CONFIG_FILE = os.path.join(DATA_DIR, "noc_sms.json")
 SPEEDTEST_FILE  = os.path.join(DATA_DIR, "noc_speedtest.json")
+CAMERAS_FILE    = os.path.join(DATA_DIR, "noc_cameras.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
 STATUS_FILE = os.path.join(DATA_DIR, "noc_status.json")
 try:
@@ -256,6 +258,35 @@ def save_config(backup=True):
             json.dump(nodes, f, indent=2, ensure_ascii=False)
     except IOError as e:
         log_event(f"Config save error: {e}", "ERROR")
+
+
+# ─── Cameras (noc_cameras.json) ──────────────────────────────────────────────
+# Each camera: {id, name, group, type, url, snapshot, notes}
+#   link = open the URL in a new tab, iframe = embed a stream page (go2rtc, Scrypted, ...),
+#   hls = .m3u8 stream, image = MJPEG / still picture
+CAMERA_TYPES = ("link", "iframe", "hls", "image")
+
+
+def load_cameras():
+    if os.path.exists(CAMERAS_FILE):
+        try:
+            with open(CAMERAS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    return data
+        except (json.JSONDecodeError, IOError):
+            pass
+    return []
+
+
+def save_cameras(cams):
+    try:
+        with open(CAMERAS_FILE, "w", encoding="utf-8") as f:
+            json.dump(cams, f, indent=2, ensure_ascii=False)
+        return True
+    except IOError as e:
+        log_event(f"Camera save error: {e}", "ERROR")
+        return False
 
 
 def load_sms_config():
@@ -2574,6 +2605,40 @@ def api_settings():
 
 
 
+
+
+@app.route("/api/cameras", methods=["GET", "POST"])
+@login_required
+def api_cameras():
+    """Read or write the camera list (noc_cameras.json)."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        cams = data.get("cameras")
+        if not isinstance(cams, list):
+            return jsonify({"error": "cameras must be a list"}), 400
+        cleaned = []
+        for c in cams:
+            if not isinstance(c, dict):
+                continue
+            text = {k: str(c.get(k) or "").strip()
+                    for k in ("id", "name", "group", "type", "url", "snapshot", "notes")}
+            if not text["name"]:
+                continue
+            for key in ("url", "snapshot"):
+                # These end up in links, iframes and images: web addresses only
+                if text[key] and not text[key].lower().startswith(("http://", "https://")):
+                    return jsonify({"error": f"{text['name']}: the {key} must start with http:// or https://"}), 400
+            cleaned.append({
+                **text,
+                "id":    text["id"] if re.fullmatch(r"[A-Za-z0-9_-]{1,32}", text["id"]) else uuid.uuid4().hex[:8],
+                "group": text["group"] or "Cameras",
+                "type":  text["type"] if text["type"] in CAMERA_TYPES else "iframe",
+            })
+        if save_cameras(cleaned):
+            log_event(f"Cameras saved — {len(cleaned)} configured", "INFO")
+            return jsonify({"ok": True, "cameras": cleaned})
+        return jsonify({"error": "Failed to save cameras"}), 500
+    return jsonify({"cameras": load_cameras()})
 
 
 # ─── Main ────────────────────────────────────────────────────────────────────
