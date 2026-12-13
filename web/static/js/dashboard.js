@@ -422,6 +422,8 @@ function renderMiniCard(n) {
             ${powerBtn}
             ${pingBtn}
             <button class="btn btn-sm btn-outline" onclick="showPortScan('${escHtml(n.ip)}')">🔍 Ports</button>
+            <button class="btn btn-sm btn-outline" onclick="showTraceroute('${escHtml(n.ip)}')">🗺️ Trace</button>
+            <button class="btn btn-sm btn-outline" onclick="showNslookup('${escHtml(n.ip)}')">🌐 NS</button>
             <button class="btn btn-sm btn-outline" onclick="toggleMaintenance('${escHtml(n.ip)}')">🔧 Maint</button>
             ${copyBtn}
             <button class="btn btn-sm btn-outline" onclick="showEditServer('${escHtml(n.ip)}')">✏️ Edit</button>
@@ -1795,6 +1797,36 @@ async function saveAppSettings() {
     await api('/api/settings', { method: 'POST', body: JSON.stringify(data) });
     closeModal();
     toast('✅ Settings saved! Restart noc_web.py to apply name / login / port changes.', 'success');
+}
+
+// ─── Traceroute ──────────────────────────────────────────────────────────────
+async function showTraceroute(ip) {
+    openModal('🗺️ Traceroute — ' + ip,
+        '<pre id="traceOut" style="background:#050810;color:#38bdf8;padding:1rem;border-radius:6px;font-size:0.75rem;max-height:420px;overflow-y:auto;white-space:pre-wrap;">Running traceroute... (may take up to 60 seconds)</pre>',
+        []);
+    try {
+        const data = await api('/api/traceroute', { method: 'POST', body: JSON.stringify({ host: ip }) });
+        const el = document.getElementById('traceOut');
+        if (el) el.textContent = data.output || data.error || 'No output';
+    } catch(e) {
+        const el = document.getElementById('traceOut');
+        if (el) el.textContent = 'Request failed: ' + e;
+    }
+}
+
+// ─── NSLookup ────────────────────────────────────────────────────────────────
+async function showNslookup(ip) {
+    openModal('🌐 NSLookup — ' + ip,
+        '<pre id="nsOut" style="background:#050810;color:#4ade80;padding:1rem;border-radius:6px;font-size:0.75rem;max-height:320px;overflow-y:auto;white-space:pre-wrap;">Running nslookup...</pre>',
+        []);
+    try {
+        const data = await api('/api/nslookup', { method: 'POST', body: JSON.stringify({ host: ip }) });
+        const el = document.getElementById('nsOut');
+        if (el) el.textContent = data.output || data.error || 'No output';
+    } catch(e) {
+        const el = document.getElementById('nsOut');
+        if (el) el.textContent = 'Request failed: ' + e;
+    }
 }
 
 async function showBackupRestore() {
