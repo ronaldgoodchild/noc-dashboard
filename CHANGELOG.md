@@ -3,6 +3,8 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **pop-up** on both pages when a server is down (two failed checks in a row) or a disk is nearly full. "Got it" hides it until the problem is solved and comes back. The disk limit is in App Settings (90% by default, 0 turns it off).
+- Web console: groups start folded. A group with a server down opens by itself, moves to the top and shows only that server, with the whole line in red. A red **Needs attention** list above the groups names every problem; click one to go to it.
 
 ## Web 5.14.0 - 2026-12-13
 - Agents: `noc_agent.py` leaves `/boot`, tiny system partitions and duplicate bind mounts out of the Linux disk list (`hide_boot`, `min_volume_gb`, `dedupe_devices`) and `allow_ips` accepts networks such as `192.168.1.0/24`. `noc_local.py` runs without a desktop (`--headless`, or automatically when there is no display).

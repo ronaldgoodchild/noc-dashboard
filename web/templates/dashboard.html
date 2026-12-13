@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>📡 REGTeches NOC Dashboard</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/problems.css') }}">
 </head>
 <body>
 
@@ -82,7 +83,7 @@
             <select class="tag-filter" id="tagFilter" onchange="filterCards()">
                 <option value="">All Servers</option>
             </select>
-            <button class="btn btn-outline btn-sm" id="collapseAllBtn" onclick="toggleAllGroups()" title="Collapse / Expand all groups">⊟ Groups</button>
+            <button class="btn btn-outline btn-sm" id="collapseAllBtn" onclick="toggleAllGroups()" title="Open / fold all groups">⊞ Open all</button>
             <button class="btn btn-outline btn-sm" id="viewToggleBtn" onclick="toggleViewMode()" title="Toggle card / list view">🃏 Cards</button>
             <button class="btn btn-outline btn-sm" id="bulkModeBtn" onclick="toggleBulkMode()" title="Select multiple servers">☑ Select</button>
             <span style="font-size:0.75rem;color:var(--text-dim);">⏱ next scan <span id="countdown">—</span></span>
@@ -105,6 +106,7 @@
             </span>
         </div>
 
+        <div id="problemStrip"></div>
         <div class="groups-area" id="cardsArea"></div>
     </div>
 
@@ -133,6 +135,7 @@ const APP_VERSION = "{{ app_version }}";
 const SCAN_INTERVAL = {{ scan_interval }};
 const RDP_LINK = {{ rdp_link|tojson }};   // App Settings: open rdp:// links instead of downloading .rdp files
 </script>
+<script src="{{ url_for('static', filename='js/problems.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 </body>
 </html>

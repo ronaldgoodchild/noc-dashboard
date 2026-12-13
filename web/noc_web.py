@@ -209,6 +209,7 @@ scan_running = False
 scan_lock = threading.Lock()
 service_stats = {}        # ip_key -> list of {val, lbl} for inline card display
 service_info = {}         # ip_key -> raw numbers from the same collectors (details and averages)
+down_since = {}           # ip_key -> [unix time it went down, failed checks in a row]
 metrics_history = deque(maxlen=576)   # Overview time-series, one point per scan (576 x 30s = ~4.8h)
 
 
@@ -788,6 +789,11 @@ def do_scan():
                     if sms_config.get("alert_offline"):
                         send_sms_for_ip(ip_key, name, online=False)
 
+            if online:
+                down_since.pop(ip_key, None)
+            else:
+                down_since.setdefault(ip_key, [time.time(), 0])[1] += 1
+
             prev_statuses[ip_key] = online
             node_statuses[ip_key] = {
                 "online": online, "ms": ms, "last_check": now_str
@@ -826,6 +832,74 @@ def do_scan():
     finally:
         with scan_lock:
             scan_running = False
+
+
+def _all_disks():
+    """Every disk volume the collectors report, fullest first."""
+    names = {n.get("ip", ""): n.get("name") or n.get("ip", "") for n in nodes}
+    disks = []
+    for ip, info in list(service_info.items()):
+        if not info or "error" in info:
+            continue
+        host = names.get(ip, ip)
+        for v in (info.get("volumes") or []):
+            if not isinstance(v, dict) or not isinstance(v.get("used_pct"), (int, float)):
+                continue
+            label = str(v.get("label", "")).strip()
+            disks.append({
+                "name": f"{host} · {label}" if label else host,
+                "ip": ip,
+                "used_pct": v["used_pct"],
+                "total_gb": v.get("total_gb"),
+                "free_gb": v.get("free_gb"),
+            })
+    disks.sort(key=lambda d: d["used_pct"], reverse=True)
+    return disks
+
+
+def _disk_alert_pct():
+    """How full a disk may get before it counts as a problem (0 = never)."""
+    try:
+        return float(_cfg.get("disk_alert_pct", 90))
+    except (TypeError, ValueError):
+        return 90.0
+
+
+def _current_problems():
+    """What needs attention right now: servers that are down, then disks that are nearly full.
+
+    A server that has not been checked yet is not a problem. "confirmed" means it failed
+    two checks in a row, so one lost packet does not raise a pop-up."""
+    problems = []
+    for node in nodes:
+        ip = node.get("ip", "")
+        status = node_statuses.get(ip)
+        if status is None or status.get("online") or ip in maintenance_ips:
+            continue
+        since, fails = down_since.get(ip, (None, 2))
+        problems.append({
+            "id": f"down:{ip}",
+            "kind": "down",
+            "ip": ip,
+            "name": node.get("name") or ip,
+            "group": node.get("group") or "Ungrouped",
+            "since": datetime.fromtimestamp(since).strftime("%Y-%m-%d %H:%M") if since else "",
+            "minutes": int((time.time() - since) / 60) if since else None,
+            "confirmed": fails >= 2,
+        })
+    limit = _disk_alert_pct()
+    for d in _all_disks() if limit > 0 else []:
+        if d["used_pct"] >= limit and d["ip"] not in maintenance_ips:
+            problems.append({
+                "id": f"disk:{d['name']}",
+                "kind": "disk",
+                "ip": d["ip"],
+                "name": d["name"],
+                "used_pct": d["used_pct"],
+                "free_gb": d["free_gb"],
+                "confirmed": True,
+            })
+    return problems
 
 
 def _compute_overview():
@@ -2031,10 +2105,8 @@ def api_overview():
     """Data for the Overview page: current KPIs plus time-series history."""
     ov = _compute_overview()
     node_list = []
-    ip_to_name = {}
     for node in nodes:
         ip = node.get("ip", "")
-        ip_to_name[ip] = node.get("name", ip)
         st = node_statuses.get(ip, {})
         node_list.append({
             "name": node.get("name", ip),
@@ -2043,24 +2115,6 @@ def api_overview():
             "ms": st.get("ms", 0),
             "in_maintenance": ip in maintenance_ips,
         })
-    # Aggregate disk volumes across all reporting hosts (agents / NAS)
-    disks = []
-    for ip, info in list(service_info.items()):
-        if not info or "error" in info:
-            continue
-        host = ip_to_name.get(ip, ip)
-        for v in (info.get("volumes") or []):
-            if not isinstance(v, dict) or v.get("used_pct") is None:
-                continue
-            label = str(v.get("label", "")).strip()
-            disks.append({
-                "name": f"{host} · {label}" if label else host,
-                "used_pct": v["used_pct"],
-                "total_gb": v.get("total_gb"),
-                "free_gb": v.get("free_gb"),
-            })
-    disks.sort(key=lambda d: d["used_pct"], reverse=True)
-    disks = disks[:14]
 
     return jsonify({
         "summary": {
@@ -2071,7 +2125,8 @@ def api_overview():
         },
         "metrics_history": list(metrics_history),
         "nodes": node_list,
-        "disks": disks,
+        "disks": _all_disks()[:14],
+        "problems": _current_problems(),
         "calendar": calendar_events,
     })
 
@@ -2191,6 +2246,7 @@ def api_status():
 
     return jsonify({
         "nodes": result_nodes,
+        "problems": _current_problems(),
         "summary": {
             "online": online_count,
             "total": total,
@@ -3119,7 +3175,7 @@ def api_settings():
     if request.method == "POST":
         data = request.json or {}
         # coerce numeric fields
-        for key in ("scan_interval", "ping_timeout", "port"):
+        for key in ("scan_interval", "ping_timeout", "port", "disk_alert_pct"):
             if key in data:
                 try:
                     data[key] = int(data[key])
@@ -3153,6 +3209,7 @@ def api_settings():
     cfg.setdefault("scan_interval", SCAN_INTERVAL)
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
     cfg.setdefault("rdp_button",    "file")
+    cfg.setdefault("disk_alert_pct", 90)
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
     return jsonify(cfg)
 

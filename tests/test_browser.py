@@ -118,6 +118,11 @@ class TestDashboardInBrowser(unittest.TestCase):
     def tearDown(self):
         self.context.close()
 
+    def _quiet(self):
+        """Mark the test outage as already seen, so its pop-up stays out of the way."""
+        self.context.add_init_script(
+            "localStorage.setItem('noc_seen_problems', JSON.stringify({'down:192.0.2.1': 1}))")
+
     def _login(self, password=PASSWORD):
         self.page.goto(self.base + "/login")
         self.page.fill('input[name="username"]', USER)
@@ -125,6 +130,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.page.locator('input[name="password"]').press("Enter")
 
     def _open_console(self):
+        self._quiet()
         self._login()
         self.page.wait_for_url(self.base + "/")
         self.page.get_by_role("link", name="Console").click()
@@ -158,8 +164,40 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.assertIn("1/2 online", self.page.locator("#healthPill").get_attribute("title"))
         self.assertEqual(self.js_errors, [])
 
+    def test_outage_pops_up_until_acknowledged(self):
+        self._login()
+        popup = self.page.locator("#problemPopup")
+        expect(popup).to_contain_text("1 server down", timeout=45000)
+        expect(popup).to_contain_text("Ghost Router")
+        popup.get_by_role("button", name="Got it").click()
+        expect(popup).to_have_count(0)
+        self.page.get_by_role("link", name="Console").click()      # seen on one page, quiet on the other
+        expect(self.page.locator("#problemStrip")).to_contain_text("Ghost Router")
+        expect(popup).to_have_count(0)
+        self.assertEqual(self.js_errors, [])
+
+    def test_groups_start_folded_and_only_the_outage_is_open(self):
+        self._open_console()
+        expect(self.page.locator("#problemStrip .pb-row")).to_have_count(1, timeout=45000)
+        ghost = self.page.locator('.mini-card[data-ip="192.0.2.1"]')
+        loop = self.page.locator('.mini-card[data-ip="127.0.0.1"]')
+        expect(ghost).to_be_visible()
+        expect(loop).to_be_hidden()
+        self.page.locator('.group-section[data-group="Servers"] .group-header').click()
+        expect(loop).to_be_visible()
+        self.page.get_by_role("button", name="Fold all").or_(self.page.get_by_role("button", name="Open all")).click()
+        self.page.get_by_role("button", name="Fold all").click()
+        expect(loop).to_be_hidden()
+        expect(ghost).to_be_visible()                               # folding never hides an outage
+        self.page.fill("#searchBox", "loopback")                    # a search opens what it finds
+        expect(loop).to_be_visible()
+        self.page.locator("#problemStrip .pb-row").click()
+        expect(ghost).to_be_visible()
+        self.assertEqual(self.js_errors, [])
+
     def test_side_panels_about_and_rustdesk_button(self):
         self._open_console()
+        self.page.get_by_role("button", name="Open all").click()
         expect(self.page.locator(".mini-card")).to_have_count(2)
         # RustDesk needs an ID; neither test server has one
         expect(self.page.locator(".btn-rustdesk")).to_have_count(0)
@@ -173,6 +211,7 @@ class TestDashboardInBrowser(unittest.TestCase):
 
     def test_report_button_opens_the_server_report(self):
         self._open_console()
+        self.page.get_by_role("button", name="Open all").click()
         card = self.page.locator('.mini-card[data-ip="127.0.0.1"]')
         with self.context.expect_page() as popup:
             card.get_by_role("link", name="Report").click()
@@ -196,6 +235,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.assertEqual(self.js_errors, [])
 
     def test_overview_page_kpis_and_charts(self):
+        self._quiet()
         self._login()
         self.page.wait_for_url(self.base + "/")
         expect(self.page.locator("#healthPillText")).to_have_text("1 server down: Ghost Router", timeout=45000)
@@ -209,6 +249,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.assertEqual(self.js_errors, [])
 
     def test_calendar_item_survives_a_reload(self):
+        self._quiet()
         self._login()
         self.page.wait_for_url(self.base + "/")
         self.page.locator(".cal-day.today").click()

@@ -1,0 +1,34 @@
+/* Outages and low disk space: pop-up (both pages) and the red list on the console */
+.pb-overlay { position:fixed; inset:0; z-index:3000; background:rgba(0,0,0,0.72);
+    display:flex; align-items:center; justify-content:center; }
+.pb-popup { width:min(680px,94vw); max-height:86vh; display:flex; flex-direction:column; overflow:hidden;
+    background:var(--card-bg); border:3px solid var(--red); border-radius:16px;
+    box-shadow:0 0 60px rgba(239,68,68,0.55); animation:pb-in .25s ease-out; }
+.pb-popup-title { background:#b91c1c; color:#fff; font-size:1.5rem; font-weight:800; padding:1rem 1.4rem; }
+.pb-popup.pb-only-disk { border-color:var(--orange,#f97316); box-shadow:0 0 60px rgba(249,115,22,0.5); }
+.pb-popup.pb-only-disk .pb-popup-title { background:#c2410c; }
+.pb-popup-list { overflow:auto; padding:1rem 1.2rem 0.4rem; }
+.pb-popup-foot { padding:0.8rem 1.2rem 1.1rem; text-align:center; }
+.pb-popup-foot .btn { font-size:1.05rem; padding:0.65rem 2.2rem; }
+.pb-row { display:flex; align-items:center; flex-wrap:wrap; gap:0.3rem 0.7rem; color:#fff;
+    padding:0.6rem 0.9rem; border-radius:8px; margin-bottom:0.45rem; font-size:0.95rem; }
+.pb-row.pb-down { background:#b91c1c; }
+.pb-row.pb-disk { background:#c2410c; }
+.pb-what { font-weight:700; }
+.pb-dim { opacity:0.85; font-size:0.8rem; }
+.pb-strip { margin:0.6rem 0.8rem 0; padding:0.6rem 0.7rem 0.2rem; border:2px solid var(--red); border-radius:12px;
+    background:rgba(239,68,68,0.10); max-height:40vh; overflow:auto; }
+.pb-strip-title { color:var(--red); font-weight:800; font-size:0.9rem; margin-bottom:0.45rem; }
+.pb-strip .pb-row { cursor:pointer; padding:0.45rem 0.8rem; }
+.pb-strip .pb-row:hover, .pb-strip .pb-row:focus { filter:brightness(1.15); }
+.pb-go { margin-left:auto; font-size:0.8rem; }
+/* The whole line of a server that is down is red */
+.group-section.has-down { border:2px solid var(--red) !important; }
+.group-section.has-down .group-header { background:rgba(185,28,28,0.35); }
+.group-down { color:var(--red); font-weight:700; font-size:0.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.group-all-btn { justify-self:start; }
+.mini-card.card-offline { background:rgba(185,28,28,0.38); border:2px solid var(--red); }
+.mini-card.pb-flash { outline:3px solid #fff; outline-offset:2px; }
+body.light .mini-card.pb-flash { outline-color:#1e293b; }
+@keyframes pb-in { from { transform:scale(.92); opacity:0; } to { transform:none; opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .pb-popup { animation:none; } }
