@@ -1,4 +1,4 @@
-// Pop-up for outages and nearly full disks, shared by the Overview and the console.
+// Pop-up for outages, nearly full disks and busy servers, shared by the Overview and the console.
 // "Got it" hides a problem in this browser until it is solved and comes back (or a disk gets 2% fuller).
 const PB_KEY = 'noc_seen_problems';
 
@@ -7,6 +7,9 @@ function pbEsc(s) { const d = document.createElement('div'); d.textContent = s =
 function problemLine(p) {
     if (p.kind === 'disk') {
         return `<span class="pb-icon">💾</span><b>${pbEsc(p.name)}</b><span class="pb-what">LOW DISK SPACE: ${p.used_pct}% full${p.free_gb != null ? `, ${p.free_gb} GB left` : ''}</span>`;
+    }
+    if (p.kind === 'load') {
+        return `<span class="pb-icon">🔥</span><b>${pbEsc(p.name)}</b><span class="pb-what">HIGH LOAD: ${pbEsc(p.metric)} at ${p.value}% for ${p.minutes} min</span>`;
     }
     const m = p.minutes;
     const ago = m == null ? '' : m < 1 ? ', just now' : m < 60 ? `, for ${m} min` : m < 2880 ? `, for ${Math.floor(m / 60)} h ${m % 60} min` : `, since ${p.since}`;
@@ -36,9 +39,10 @@ function showProblemPopup(problems) {
             <div class="pb-popup-foot"><button class="btn btn-primary" id="pbOk">✔ Got it</button></div></div>`;
         document.body.appendChild(box);
     }
-    const down = fresh.filter(p => p.kind === 'down').length, disk = fresh.length - down;
+    const count = kind => fresh.filter(p => p.kind === kind).length;
+    const down = count('down'), disk = count('disk'), load = count('load');
     box.querySelector('.pb-popup').classList.toggle('pb-only-disk', !down);
-    document.getElementById('pbTitle').textContent = '🚨 ' + [down ? `${down} server${down > 1 ? 's' : ''} down` : '', disk ? 'Low disk space' : ''].filter(Boolean).join(' · ');
+    document.getElementById('pbTitle').textContent = '🚨 ' + [down ? `${down} server${down > 1 ? 's' : ''} down` : '', disk ? 'Low disk space' : '', load ? 'High load' : ''].filter(Boolean).join(' · ');
     box.querySelector('.pb-popup-list').innerHTML = fresh.map(p => `<div class="pb-row pb-${p.kind}">${problemLine(p)}</div>`).join('');
     document.getElementById('pbOk').onclick = () => {
         const s = pbSeen();

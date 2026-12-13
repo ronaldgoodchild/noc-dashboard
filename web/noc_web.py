@@ -45,7 +45,7 @@ from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.16.0"
+APP_VERSION = "5.17.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -213,6 +213,9 @@ scan_lock = threading.Lock()
 service_stats = {}        # ip_key -> list of {val, lbl} for inline card display
 service_info = {}         # ip_key -> raw numbers from the same collectors (details and averages)
 down_since = {}           # ip_key -> [unix time it went down, failed checks in a row]
+busy_since = {}           # problem id -> unix time a server's CPU or RAM went over the limit
+level_alerted = {}        # problem id -> name: low-disk and high-load alerts sent and not over yet
+level_alert_lock = threading.Lock()
 saved_history = None      # History, opened by main(): outages, uptime and load of the last 30 days
 
 
@@ -348,6 +351,8 @@ def load_sms_config():
         "smtp_pass": "",
         "alert_offline": True,
         "alert_online": True,
+        "alert_disk": True,
+        "alert_load": True,
         "cooldown_minutes": 5,
         # Email alerts
         "email_enabled": False,
@@ -860,16 +865,119 @@ def _all_disks():
     return disks
 
 
-def _disk_alert_pct():
-    """How full a disk may get before it counts as a problem (0 = never)."""
+def _limit(key, default):
+    """A number from the App Settings (0 = off)."""
     try:
-        return float(_cfg.get("disk_alert_pct", 90))
+        return float(_cfg.get(key, default))
     except (TypeError, ValueError):
-        return 90.0
+        return float(default)
+
+
+def _watched_levels():
+    """{problem id: level} for every disk, CPU and RAM number of servers that are up.
+
+    Servers that are down or in maintenance are left out: their numbers are old."""
+    levels = {}
+
+    def current(ip):
+        return ip not in maintenance_ips and node_statuses.get(ip, {}).get("online", True)
+
+    for d in _all_disks():
+        if current(d["ip"]):
+            levels[f"disk:{d['name']}"] = {"kind": "disk", "ip": d["ip"], "name": d["name"],
+                                           "value": d["used_pct"], "free_gb": d["free_gb"]}
+    for node in list(nodes):
+        ip = node.get("ip", "")
+        info = service_info.get(ip) or {}
+        if "error" in info or not current(ip):
+            continue
+        for metric in ("cpu", "ram"):
+            value = info.get(metric + "_pct")
+            if isinstance(value, (int, float)):
+                levels[f"load:{metric}:{ip}"] = {"kind": "load", "ip": ip, "name": node.get("name") or ip,
+                                                 "metric": metric.upper(), "value": value}
+    return levels
+
+
+def _track_load(levels, now):
+    """Remember since when each server has been busy. It must drop 5 points below the limit to count as calm."""
+    limit = _limit("load_alert_pct", 90)
+    for key, level in levels.items():
+        if level["kind"] != "load":
+            continue
+        if limit > 0 and level["value"] >= limit:
+            busy_since.setdefault(key, now)
+        elif limit <= 0 or level["value"] < limit - 5:
+            busy_since.pop(key, None)
+
+
+def _level_problems():
+    """Disks over the limit, and servers that have been busy for long enough."""
+    disk_limit, now = _limit("disk_alert_pct", 90), time.time()
+    wait = _limit("load_alert_minutes", 10)
+    found = []
+    for key, level in _watched_levels().items():
+        base = {"id": key, "kind": level["kind"], "ip": level["ip"], "name": level["name"], "confirmed": True}
+        if level["kind"] == "disk":
+            if disk_limit > 0 and level["value"] >= disk_limit:
+                found.append({**base, "used_pct": level["value"], "free_gb": level["free_gb"]})
+        elif key in busy_since and now - busy_since[key] >= wait * 60:
+            found.append({**base, "metric": level["metric"], "value": level["value"],
+                          "minutes": int((now - busy_since[key]) / 60)})
+    return found
+
+
+def _problem_text(p):
+    if p["kind"] == "disk":
+        free = f", {p['free_gb']} GB left" if p.get("free_gb") is not None else ""
+        return f"{p['name']} is {p['used_pct']}% full{free}"
+    return f"{p['name']}: {p['metric']} at {p['value']}% for {p['minutes']} min"
+
+
+def check_level_alerts():
+    """Message once when a disk gets too full or a server stays busy, and once when that is over."""
+    with level_alert_lock:
+        levels = _watched_levels()
+        _track_load(levels, time.time())
+        limits = {"disk": _limit("disk_alert_pct", 90), "load": _limit("load_alert_pct", 90)}
+        wanted = {"disk": sms_config.get("alert_disk", True), "load": sms_config.get("alert_load", True)}
+        before = dict(level_alerted)
+
+        new = [p for p in _level_problems() if wanted[p["kind"]] and p["id"] not in level_alerted]
+        for p in new:
+            level_alerted[p["id"]] = p["name"]
+        over = []
+        for key in list(level_alerted):
+            kind = key.split(":", 1)[0]
+            if limits.get(kind, 0) <= 0 or not wanted.get(kind):
+                del level_alerted[key]                          # switched off: forget it without a message
+            elif key in levels and levels[key]["value"] < limits[kind] - (2 if kind == "disk" else 5):
+                del level_alerted[key]
+                level = levels[key]
+                what = "disk" if kind == "disk" else level["metric"]
+                over.append(f"{level['name']}: {what} back to {level['value']}%")
+        if level_alerted != before and saved_history:
+            saved_history.save_alerted(level_alerted)
+
+    for items, good in ((new, False), (over, True)):
+        if not items:
+            continue
+        kinds = {p["kind"] for p in new}
+        subject = "NOC: back to normal" if good else (
+            "NOC: low disk space" if kinds == {"disk"} else "NOC: high load" if kinds == {"load"}
+            else "NOC: low disk space and high load")
+        lines = items if good else [_problem_text(p) for p in items]
+        for line in lines:
+            log_event(("🟢 " if good else "🟠 ") + line, "OK" if good else "WARN")
+        body = "\n".join(lines)
+        send_sms_alert(subject, body)
+        send_email_alert(subject, body)
+        send_webhook_alert(subject, body, online=good)
+        send_ntfy_alert(subject, body, online=good)
 
 
 def _current_problems():
-    """What needs attention right now: servers that are down, then disks that are nearly full.
+    """What needs attention right now: servers that are down, then full disks and busy servers.
 
     A server that has not been checked yet is not a problem. "confirmed" means it failed
     two checks in a row, so one lost packet does not raise a pop-up."""
@@ -890,18 +998,7 @@ def _current_problems():
             "minutes": int((time.time() - since) / 60) if since else None,
             "confirmed": fails >= 2,
         })
-    limit = _disk_alert_pct()
-    for d in _all_disks() if limit > 0 else []:
-        if d["used_pct"] >= limit and d["ip"] not in maintenance_ips:
-            problems.append({
-                "id": f"disk:{d['name']}",
-                "kind": "disk",
-                "ip": d["ip"],
-                "name": d["name"],
-                "used_pct": d["used_pct"],
-                "free_gb": d["free_gb"],
-                "confirmed": True,
-            })
+    problems += _level_problems()
     return problems
 
 
@@ -972,6 +1069,7 @@ def _start_history():
     global saved_history
     saved_history = History(HISTORY_FILE, log_event)
     uptime_data.update(saved_history.uptime())
+    level_alerted.update(saved_history.alerted())
     for ip, start in saved_history.open_outages().items():
         down_since[ip] = [start, 1]                 # still down since then, if the first check fails too
 
@@ -1978,6 +2076,7 @@ def fetch_all_service_stats():
         t.join(timeout=20)
     # The numbers are fresh now: save them (runs after every scan)
     _record_history()
+    check_level_alerts()
 
 
 # ─── Port Scanner ────────────────────────────────────────────────────────────
@@ -3212,7 +3311,8 @@ def api_settings():
     if request.method == "POST":
         data = request.json or {}
         # coerce numeric fields
-        for key in ("scan_interval", "ping_timeout", "port", "disk_alert_pct"):
+        for key in ("scan_interval", "ping_timeout", "port", "disk_alert_pct",
+                    "load_alert_pct", "load_alert_minutes"):
             if key in data:
                 try:
                     data[key] = int(data[key])
@@ -3247,6 +3347,8 @@ def api_settings():
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
     cfg.setdefault("rdp_button",    "file")
     cfg.setdefault("disk_alert_pct", 90)
+    cfg.setdefault("load_alert_pct", 90)
+    cfg.setdefault("load_alert_minutes", 10)
     cfg.setdefault("show_calendar", False)
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
     return jsonify(cfg)

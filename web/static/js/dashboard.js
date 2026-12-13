@@ -1808,6 +1808,15 @@ async function showNotifications() {
     <input type="checkbox" id="sms_online" ${cfg.alert_online!==false?'checked':''}>
     <span>Alert when a server comes back <strong style="color:var(--green)">ONLINE</strong></span>
   </label>
+  <label class="notif-toggle-row">
+    <input type="checkbox" id="alert_disk" ${cfg.alert_disk!==false?'checked':''}>
+    <span>Alert when a disk is <strong style="color:var(--orange)">nearly full</strong></span>
+  </label>
+  <label class="notif-toggle-row">
+    <input type="checkbox" id="alert_load" ${cfg.alert_load!==false?'checked':''}>
+    <span>Alert when a server stays <strong style="color:var(--orange)">very busy</strong> (CPU or RAM)</span>
+  </label>
+  <div style="font-size:0.72rem;color:var(--text-dim);">One message when it starts and one when it is over. The limits are under Setup &gt; App Settings.</div>
   <div class="form-row" style="max-width:200px;margin-top:0.4rem;">
     <label>Cooldown between repeat alerts (minutes)</label>
     <input id="sms_cooldown" type="number" min="1" max="1440" value="${cfg.cooldown_minutes||5}">
@@ -1840,6 +1849,8 @@ async function saveNotifications() {
         smtp_pass:        document.getElementById('sms_pass').value,
         alert_offline:    document.getElementById('sms_offline').checked,
         alert_online:     document.getElementById('sms_online').checked,
+        alert_disk:       document.getElementById('alert_disk').checked,
+        alert_load:       document.getElementById('alert_load').checked,
         cooldown_minutes: parseInt(document.getElementById('sms_cooldown').value) || 5,
         recipients:       _getSmsRecipients(),
         email_enabled:    document.getElementById('email_enabled').checked,
@@ -2156,8 +2167,14 @@ async function showAppSettings() {
                 <input id="s_ping_timeout" type="number" min="1" max="30" value="${s.ping_timeout||2}"></div>
         </div>
 
-        <div class="form-row"><label>Low disk warning <span style="font-size:0.68rem;color:var(--text-dim)">(% full, 0 = off)</span></label>
-            <input id="s_disk_alert_pct" type="number" min="0" max="100" value="${s.disk_alert_pct ?? 90}"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5rem;">
+            <div class="form-row"><label>Low disk warning <span style="font-size:0.68rem;color:var(--text-dim)">(% full, 0 = off)</span></label>
+                <input id="s_disk_alert_pct" type="number" min="0" max="100" value="${s.disk_alert_pct ?? 90}"></div>
+            <div class="form-row"><label>High load warning <span style="font-size:0.68rem;color:var(--text-dim)">(% CPU or RAM, 0 = off)</span></label>
+                <input id="s_load_alert_pct" type="number" min="0" max="100" value="${s.load_alert_pct ?? 90}"></div>
+            <div class="form-row"><label>High load for at least <span style="font-size:0.68rem;color:var(--text-dim)">(minutes)</span></label>
+                <input id="s_load_alert_minutes" type="number" min="0" max="1440" value="${s.load_alert_minutes ?? 10}"></div>
+        </div>
 
         <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
             <input type="checkbox" id="s_show_calendar" ${s.show_calendar ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;">
@@ -2193,6 +2210,8 @@ async function saveAppSettings() {
         rdp_button:    document.getElementById('s_rdp_button').value,
         show_calendar: document.getElementById('s_show_calendar').checked,
         disk_alert_pct: Math.min(100, Math.max(0, parseInt(document.getElementById('s_disk_alert_pct').value) || 0)),
+        load_alert_pct: Math.min(100, Math.max(0, parseInt(document.getElementById('s_load_alert_pct').value) || 0)),
+        load_alert_minutes: Math.max(0, parseInt(document.getElementById('s_load_alert_minutes').value) || 0),
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }
     if (!data.auth_user) { toast('❌ Username cannot be empty', 'danger'); return; }
