@@ -252,6 +252,12 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator("#rangePick .on")).to_have_text("30 days")
         expect(self.page.locator(".up-row").nth(1).locator("i.bad")).to_have_count(1)
         self.page.get_by_role("button", name="Over time").click()
+        for width in (320, 390, 768):                                 # phones and tablets: nothing runs off the screen
+            self.page.set_viewport_size({"width": width, "height": 800})
+            self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+            right = self.page.evaluate("Math.max(...[...document.querySelectorAll('.ov-header .btn')].map(b => b.getBoundingClientRect().right))")
+            self.assertLessEqual(right, width)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
         self.page.get_by_role("button", name="Refresh").click()       # second draw updates in place
         self.page.locator("#themeToggle").click()
         self.assertEqual(self.js_errors, [])
