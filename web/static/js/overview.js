@@ -213,6 +213,7 @@ async function loadOverview(){
         const data=await r.json();
         window._lastData=data; scanInterval=data.summary.scan_interval||30; countdown=scanInterval;
         renderKpis(data.summary,data.nodes);
+        showProblemPopup(data.problems);
         renderSpeedTest(data.summary.internet);
         if(!document.getElementById('calModal').classList.contains('open')){ calData=data.calendar||{}; renderCalendar(); }
         renderCharts(data);

@@ -3,7 +3,10 @@ let state = { nodes: [], summary: {}, events: [] };
 let countdown = 30;
 let countdownTimer = null;
 let refreshTimer = null;
-let collapsedGroups = new Set();
+// Groups start folded. A group with a server down opens by itself and shows only that server.
+let groupChoice = new Map();     // group -> 'open' | 'folded', what the person clicked
+let knownDown = new Set();       // servers that were down at the last refresh
+let filterChoice = new Set();    // groups folded by hand while a search or filter is on
 let expandedHosts = new Set();   // IPs whose detail row is open; survives the auto-refresh
 let currentFilter = { type: 'all', value: '' };   // all | group | favorites | offline
 
@@ -33,6 +36,9 @@ async function fetchStatus() {
     try {
         const data = await api('/api/status');
         state = data;
+        noteNewOutages();
+        renderProblemStrip();
+        showProblemPopup(data.problems);
         renderSidebar();
         renderCards();
         renderSummary();
@@ -126,10 +132,64 @@ const GROUP_ICON_MAP = {
 function getGroupIcon(name) {
     return GROUP_ICON_MAP[name.toLowerCase()] || '🖥️';
 }
+const isDown = n => !n.in_maintenance && (state.problems || []).some(p => p.kind === 'down' && p.ip === n.ip);
+
+// A new outage opens its group again, even if that group was folded by hand
+function noteNewOutages() {
+    const down = new Set();
+    (state.nodes || []).filter(isDown).forEach(n => {
+        down.add(n.ip);
+        if (!knownDown.has(n.ip) && groupChoice.get(n.group || 'Ungrouped') === 'folded') groupChoice.delete(n.group || 'Ungrouped');
+    });
+    knownDown = down;
+}
+
+const filtering = () => currentFilter.type !== 'all' || !!document.getElementById('searchBox').value
+    || !!document.getElementById('tagFilter').value;
+
+// 'open' = every server, 'down' = only the servers that are down, 'folded' = header only
+function groupView(name, gnodes) {
+    if (filtering()) return filterChoice.has(name) ? 'folded' : 'open';
+    return groupChoice.get(name) || (gnodes.some(isDown) ? 'down' : 'folded');
+}
+
 function toggleGroup(name) {
-    if (collapsedGroups.has(name)) collapsedGroups.delete(name);
-    else collapsedGroups.add(name);
+    if (filtering()) {
+        if (!filterChoice.delete(name)) filterChoice.add(name);
+    } else {
+        const gnodes = state.nodes.filter(n => (n.group || 'Ungrouped') === name);
+        groupChoice.set(name, groupView(name, gnodes) === 'folded' ? 'open' : 'folded');
+    }
     renderGroups();
+}
+function openWholeGroup(name) { groupChoice.set(name, 'open'); renderGroups(); }
+
+// ─── Needs attention (red list above the groups) ──────────────────────────
+function renderProblemStrip() {
+    const el = document.getElementById('problemStrip');
+    const list = state.problems || [];
+    el.innerHTML = list.length ? `<div class="pb-strip"><div class="pb-strip-title">🚨 Needs attention (${list.length})</div>`
+        + list.map(p => `<div class="pb-row pb-${p.kind}" data-ip="${escAttr(p.ip)}" role="button" tabindex="0" title="Go to this server">${problemLine(p)}<span class="pb-go">Show ›</span></div>`).join('') + '</div>' : '';
+    el.onclick = e => { const r = e.target.closest('.pb-row'); if (r) goToServer(r.dataset.ip); };
+    el.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('.pb-row')) goToServer(e.target.dataset.ip); };
+}
+
+function goToServer(ip) {
+    const n = state.nodes.find(x => x.ip === ip);
+    if (!n) return;
+    document.getElementById('searchBox').value = '';
+    document.getElementById('tagFilter').value = '';
+    currentFilter = { type: 'all', value: '' };
+    const group = n.group || 'Ungrouped';
+    if (!isDown(n) || groupChoice.get(group) === 'folded') groupChoice.set(group, 'open');
+    renderSidebar();
+    renderGroups();
+    const card = [...document.querySelectorAll('.mini-card')].find(c => c.dataset.ip === ip);
+    if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('pb-flash');
+        setTimeout(() => card.classList.remove('pb-flash'), 2500);
+    }
 }
 
 // ─── Render Groups ────────────────────────────────────────────────────────
@@ -151,8 +211,9 @@ function renderGroups() {
         return true;
     });
 
-    // Sort: favorites float to top within each group
-    filtered.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+    // Sort within each group: servers that are down first, then favorites
+    const rank = n => (isDown(n) ? 2 : 0) + (n.favorite ? 1 : 0);
+    filtered.sort((a, b) => rank(b) - rank(a));
 
     // Build ordered group map (first-seen order)
     const groupMap = new Map();
@@ -166,26 +227,39 @@ function renderGroups() {
     area.innerHTML = [...groupMap.entries()].map(([g, gnodes]) => {
         const color  = GROUP_COLORS[gi++ % GROUP_COLORS.length];
         const icon   = getGroupIcon(g);
-        const col    = collapsedGroups.has(g);
+        const view   = groupView(g, gnodes);
+        const col    = view === 'folded';
+        const down   = gnodes.filter(isDown);
+        const shown  = view === 'down' ? down : gnodes;
         const online = gnodes.filter(n => n.online && !n.in_maintenance).length;
         const total  = gnodes.length;
         const badgeColor = online === total ? 'var(--green)' : online > 0 ? 'var(--yellow)' : 'var(--red)';
         return `
-        <div class="group-section" style="border-color:${color}40;">
-            <div class="group-header" onclick="toggleGroup('${escHtml(g)}')" style="border-bottom-color:${color}22;">
+        <div class="group-section${down.length ? ' has-down' : ''}" data-group="${escAttr(g)}" style="border-color:${color}40;">
+            <div class="group-header" style="border-bottom-color:${color}22;">
                 <span class="group-chevron">${col ? '▶' : '▼'}</span>
                 <span class="group-icon">${icon}</span>
                 <span class="group-title" style="color:${color}dd;">${escHtml(g)}</span>
                 <span class="group-badge" style="color:${badgeColor};">${online}/${total}</span>
-                <button class="btn btn-sm btn-outline group-add-btn"
-                        onclick="event.stopPropagation();showAddServer('${escHtml(g)}')"
-                        title="Add server to ${escHtml(g)}">➕</button>
+                ${down.length ? `<span class="group-down">🔴 ${down.length} down: ${escHtml(down.map(n => n.name).join(', '))}</span>` : ''}
+                <button class="btn btn-sm btn-outline group-add-btn" title="Add server to ${escAttr(g)}">➕</button>
             </div>
             <div class="group-cards${col ? ' collapsed' : ''}">
-                ${gnodes.map(n => renderMiniCard(n)).join('')}
+                ${shown.map(n => renderMiniCard(n)).join('')}
+                ${shown.length < gnodes.length ? `<button class="btn btn-sm btn-outline group-all-btn">Show all ${gnodes.length} servers in ${escHtml(g)}</button>` : ''}
             </div>
         </div>`;
     }).join('');
+    // One handler and data-group, so group names with quotes are safe
+    area.onclick = e => {
+        const section = e.target.closest('.group-section');
+        if (!section) return;
+        if (e.target.closest('.group-add-btn')) showAddServer(section.dataset.group);
+        else if (e.target.closest('.group-all-btn')) openWholeGroup(section.dataset.group);
+        else if (e.target.closest('.group-header')) toggleGroup(section.dataset.group);
+    };
+    const anyFolded = [...groupMap.entries()].some(([g, gnodes]) => groupView(g, gnodes) !== 'open');
+    document.getElementById('collapseAllBtn').textContent = anyFolded ? '⊞ Open all' : '⊟ Fold all';
 }
 
 function renderCards() { renderGroups(); }
@@ -244,6 +318,7 @@ function setFilter(type, value) {
     } else {
         currentFilter = { type, value };
     }
+    filterChoice.clear();
     renderSidebar();
     renderCards();
 }
@@ -415,7 +490,7 @@ function renderMiniCard(n) {
         onclick="event.stopPropagation();updateBulkCount()" title="Select for bulk action">`;
 
     // Custom card color override
-    const colorStyle = n.card_color
+    const colorStyle = n.card_color && !isDown(n)   // a server that is down is always red
         ? `style="border-color:${escAttr(n.card_color)}60;box-shadow:0 0 0 1px ${escAttr(n.card_color)}30,0 0 18px ${escAttr(n.card_color)}18;"` : '';
 
     return `<div class="mini-card ${cardGlow}" data-ip="${escHtml(n.ip)}" ${colorStyle}>
@@ -524,7 +599,7 @@ function updateTagFilter() {
         [...tags].sort().map(t => `<option value="${t}" ${t===current?'selected':''}>${t}</option>`).join('');
 }
 
-function filterCards() { renderCards(); }
+function filterCards() { filterChoice.clear(); renderCards(); }
 
 // ─── View mode ───────────────────────────────────────────────────────────
 let _listView = false;
@@ -874,14 +949,11 @@ async function livePing(ip) {
 
 function toggleAllGroups() {
     const allGroups = [...new Set(state.nodes.map(n => n.group || 'Ungrouped'))];
-    const allCollapsed = allGroups.every(g => collapsedGroups.has(g));
-    if (allCollapsed) {
-        collapsedGroups.clear();
-        document.getElementById('collapseAllBtn').textContent = '⊟ Groups';
-    } else {
-        allGroups.forEach(g => collapsedGroups.add(g));
-        document.getElementById('collapseAllBtn').textContent = '⊞ Groups';
-    }
+    const open = document.getElementById('collapseAllBtn').textContent.includes('Open');
+    filterChoice.clear();
+    if (filtering() && !open) allGroups.forEach(g => filterChoice.add(g));
+    // Folding everything goes back to the normal view, so a server that is down stays visible
+    if (!filtering()) { groupChoice.clear(); if (open) allGroups.forEach(g => groupChoice.set(g, 'open')); }
     renderGroups();
 }
 
@@ -2078,6 +2150,9 @@ async function showAppSettings() {
                 <input id="s_ping_timeout" type="number" min="1" max="30" value="${s.ping_timeout||2}"></div>
         </div>
 
+        <div class="form-row"><label>Low disk warning <span style="font-size:0.68rem;color:var(--text-dim)">(% full, 0 = off)</span></label>
+            <input id="s_disk_alert_pct" type="number" min="0" max="100" value="${s.disk_alert_pct ?? 90}"></div>
+
         <div class="form-row"><label>RDP Button</label>
             <select id="s_rdp_button">
                 <option value="file"${s.rdp_button === 'link' ? '' : ' selected'}>Download an .rdp file (works everywhere)</option>
@@ -2105,6 +2180,7 @@ async function saveAppSettings() {
         ping_timeout:  parseInt(document.getElementById('s_ping_timeout').value) || 2,
         port:          parseInt(document.getElementById('s_port').value) || 8082,
         rdp_button:    document.getElementById('s_rdp_button').value,
+        disk_alert_pct: Math.min(100, Math.max(0, parseInt(document.getElementById('s_disk_alert_pct').value) || 0)),
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }
     if (!data.auth_user) { toast('❌ Username cannot be empty', 'danger'); return; }

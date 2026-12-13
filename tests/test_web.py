@@ -200,7 +200,7 @@ class TestOverview(unittest.TestCase):
             resp = self.client.get("/api/overview")
             self.assertEqual(resp.status_code, 200)
             data = resp.get_json()
-        self.assertEqual(set(data), {"summary", "metrics_history", "nodes", "disks", "calendar"})
+        self.assertEqual(set(data), {"summary", "metrics_history", "nodes", "disks", "problems", "calendar"})
         self.assertEqual(data["summary"]["online"], 2)
         self.assertEqual(data["summary"]["health"], "warn")
         self.assertEqual(len(data["metrics_history"]), 1)
