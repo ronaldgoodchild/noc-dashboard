@@ -123,6 +123,10 @@ On first run the web app **generates a random admin password** and prints it in 
 
 The old desktop program (`noc_dashboard.py`) can launch [DriveMapper Pro](https://github.com/ronaldgoodchild/drivemapper-pro), [BackupPro](https://github.com/ronaldgoodchild/backuppro), [Technician's Toolkit](https://github.com/ronaldgoodchild/technicians-toolkit), [AppForge](https://github.com/ronaldgoodchild/appforge) and [Nmap Studio](https://github.com/ronaldgoodchild/cyberscan), [REGWinTool](https://github.com/ronaldgoodchild/regwintool) if you clone them next to this repo (or set `REGTECHES_TOOLS_DIR`).
 
+## Privacy
+
+The program sends nothing to us. What it stores on your computer, and where data goes when you set up alerts, servers or syncs: [PRIVACY.md](PRIVACY.md).
+
 ## Contributing
 
 Ideas, bug reports and pull requests are welcome - see [CONTRIBUTING.md](CONTRIBUTING.md) and [ROADMAP.md](ROADMAP.md).
