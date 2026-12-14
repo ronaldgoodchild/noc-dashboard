@@ -2210,10 +2210,11 @@ async function createBackup() {
 }
 
 async function restoreBackup(filename) {
-    if (!confirm('Restore from:\n' + filename + '\n\nThis will overwrite your current server config. Continue?')) return;
+    if (!confirm('Restore from:\n' + filename + '\n\nThis replaces your current servers, settings and everything else that is in this backup. Continue?')) return;
     try {
-        await api('/api/restore', { method: 'POST', body: JSON.stringify({filename}) });
-        toast('✅ Restored from backup!', 'success');
+        const res = await api('/api/restore', { method: 'POST', body: JSON.stringify({filename}) });
+        if (res.damaged.length) toast('⚠️ Restored, but these files in the backup are damaged: ' + res.damaged.join(', '), 'warning');
+        else toast('✅ Restored! Name, login and port from the backup apply after a restart of the NOC.', 'success');
         closeModal();
         fetchStatus();
     } catch(e) {
@@ -2392,11 +2393,13 @@ async function showBackupRestore() {
     const html = `
         <div style="margin-bottom:0.75rem;display:flex;align-items:center;gap:0.75rem;">
             <button class="btn btn-success" style="font-size:0.82rem;" onclick="createBackup()">➕ Create Backup Now</button>
-            <span style="font-size:0.75rem;color:var(--text-dim);">Auto-backup runs before every save.</span>
+            <span style="font-size:0.75rem;color:var(--text-dim);">A backup is also made before every change to the server list.</span>
         </div>
         <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.4rem;">
-            Each backup is a <b>ZIP of every file</b> in the NOC folder, stored in
-            <code style="background:rgba(0,0,0,0.3);padding:1px 5px;border-radius:4px;">backups/</code>.
+            Each backup is a <b>ZIP of your data</b>: servers, settings, alerts, cameras, calendar and speed tests.
+            <b>Create Backup Now</b> adds the saved history; the automatic ones leave it out to keep saving fast.
+            They are in <code style="background:rgba(0,0,0,0.3);padding:1px 5px;border-radius:4px;">backups/</code>
+            in the data folder and contain passwords, so keep them private.
             The 5 most recent are kept; the oldest is dropped automatically (first-in, first-out).
         </div>
         <hr style="border-color:var(--card-border);margin:0.6rem 0;">

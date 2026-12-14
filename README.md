@@ -60,7 +60,7 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - Maintenance mode with timed windows (alerts suppressed)
 - Built-in tools: port scanner, traceroute, nslookup, Wake-on-LAN
 - Remote system info (Synology DSM API, ZimaOS/CasaOS API), disk usage bars, HTML master report
-- JSON config import/export and automatic backups
+- JSON config import/export, automatic backups before each edit, and restore
 - Dark theme designed for wall displays
 
 ## Quick start
@@ -94,6 +94,8 @@ docker compose logs noc          # first run prints the generated admin password
 Settings, the server list, logs and status are kept in the `noc-data` volume (`/data` in the container, set via `NOC_DATA_DIR`). To start from your own server list, uncomment the `noc_servers.json` bind mount in `docker-compose.yml`. Use `network_mode: host` instead of `ports` if you need to reach hosts that are only visible on the Docker host's network.
 
 On first run the web app **generates a random admin password** and prints it in the console (also saved to `noc_settings.json` - change it under Settings). Copy `web/noc_servers.example.json` to `web/noc_servers.json` and edit it to list your own servers.
+
+**Backup and restore** (Setup > Backup & Restore): the 5 newest backups are kept in `backups/` in the data folder (`/data/backups` in Docker). One is made before each edit of the server list; *Create Backup Now* adds the saved history. They contain your passwords in plain text, and they are on the same disk as the data, so copy one somewhere safe now and then. A restore brings back everything in the backup; name, login and port apply after a restart.
 
 **Agent** (on each PC you want CPU/RAM/disk stats from): `pip install psutil` then `python web/noc_agent.py` - it prints an API key on first run to paste into the server card.
 
