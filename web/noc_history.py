@@ -72,6 +72,23 @@ class History:
         except OSError:
             return False
 
+    def copy_to(self, path):
+        """Write a complete copy to a new file, safe while the NOC is running. Raises when it fails."""
+        with self._lock, closing(self._connect()) as db, closing(sqlite3.connect(path)) as copy:
+            db.backup(copy)
+
+    def restore_from(self, path):
+        """Replace the saved history with a copy. A damaged copy is refused (False) and changes nothing."""
+        with closing(sqlite3.connect(path)) as copy:
+            try:
+                with copy:
+                    copy.executescript(_SCHEMA)         # a copy of an older version can miss a table
+                    if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                        return False
+            except sqlite3.DatabaseError:
+                return False
+            return self._run(lambda db: copy.backup(db) or True, False)
+
     def record(self, results, down, cpu=None, ram=None, now=None):
         """Save one scan. results: {ip: online}; down: {ip: name} of servers that are down now."""
         now = time.time() if now is None else now

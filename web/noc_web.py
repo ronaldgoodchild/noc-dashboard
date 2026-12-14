@@ -18,6 +18,7 @@ import uuid
 import socket
 import platform
 import subprocess
+import tempfile
 import threading
 import smtplib
 import ssl
@@ -301,7 +302,9 @@ def load_config():
 def save_config(backup=True):
     global nodes
     if backup:
-        _create_backup("pre-edit")
+        # Runs on every edit, so without the history database: an edit does not change it, and it
+        # can be many times bigger than all the other files together
+        _create_backup("pre-edit", with_history=False)
     try:
         with open(SERVERS_FILE, "w", encoding="utf-8") as f:
             json.dump(nodes, f, indent=2, ensure_ascii=False)
@@ -388,24 +391,68 @@ def save_sms_config():
 
 # ─── Backup / Restore ────────────────────────────────────────────────────────
 
-BACKUP_DIR  = os.path.join(_SCRIPT_DIR, "backups")
+BACKUP_DIR  = os.path.join(DATA_DIR, "backups")
 MAX_BACKUPS = 5          # keep 5 rolling copies; oldest is removed first
+BACKUP_NAME = re.compile(r"backup_\d{8}_\d{6}_[a-z-]+\.zip")
+_backup_lock = threading.Lock()
 
 
-def _create_backup(reason="auto"):
-    """Zip every file in the script directory into a timestamped backup."""
+def _is_node_list(data):
+    data = data.get("nodes") if isinstance(data, dict) else data
+    return isinstance(data, list) and all(isinstance(n, dict) for n in data)
+
+
+def _is_object(data):
+    return isinstance(data, dict)
+
+
+def _is_list(data):
+    return isinstance(data, list)
+
+
+def _data_files():
+    """The only files a backup holds and a restore may write: name -> (path, check of the content).
+
+    Not in here: the event log, the status file and the SSH host keys, which the app makes again by
+    itself. The history database is handled apart, because it cannot be copied as a plain file.
+    """
+    return {os.path.basename(path): (path, check) for path, check in (
+        (SERVERS_FILE, _is_node_list),
+        (SETTINGS_FILE, _is_object),
+        (SMS_CONFIG_FILE, _is_object),
+        (CAMERAS_FILE, _is_list),
+        (CALENDAR_FILE, _is_object),
+        (SPEEDTEST_FILE, _is_object),
+    )}
+
+
+def _history():
+    return saved_history or History(HISTORY_FILE, log_event)
+
+
+def _create_backup(reason="auto", with_history=True):
+    """Zip the data files into a timestamped backup. Returns its name, or None when it failed."""
+    filename = f"backup_{datetime.now():%Y%m%d_%H%M%S}_{reason}.zip"
+    path = os.path.join(BACKUP_DIR, filename)
+    tmp = path + ".tmp"
     try:
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"backup_{ts}_{reason}.zip"
-        path = os.path.join(BACKUP_DIR, filename)
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for fname in sorted(os.listdir(_SCRIPT_DIR)):
-                fpath = os.path.join(_SCRIPT_DIR, fname)
-                # skip the backups subdirectory and compiled Python cache
-                if os.path.isfile(fpath) and not fname.endswith(".pyc"):
-                    zf.write(fpath, fname)
-        _prune_backups()
+        with _backup_lock:
+            os.makedirs(BACKUP_DIR, exist_ok=True)
+            try:
+                with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for name, (source, _check) in _data_files().items():
+                        if os.path.isfile(source):
+                            zf.write(source, name)
+                    if with_history and os.path.isfile(HISTORY_FILE):
+                        with tempfile.TemporaryDirectory(dir=BACKUP_DIR) as folder:
+                            copy = os.path.join(folder, "history.db")
+                            _history().copy_to(copy)
+                            zf.write(copy, os.path.basename(HISTORY_FILE))
+                os.replace(tmp, path)       # a half-written backup never shows up in the list
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            _prune_backups()
         log_event(f"Backup created: {filename}", "INFO")
         return filename
     except Exception as e:
@@ -413,17 +460,95 @@ def _create_backup(reason="auto"):
         return None
 
 
+def _backup_names():
+    """Names of the saved backups, oldest first."""
+    try:
+        return sorted(f for f in os.listdir(BACKUP_DIR) if BACKUP_NAME.fullmatch(f))
+    except OSError:
+        return []
+
+
 def _prune_backups():
     """Delete oldest backups so only MAX_BACKUPS zip files are kept."""
-    try:
-        files = sorted([
-            f for f in os.listdir(BACKUP_DIR)
-            if f.startswith("backup_") and f.endswith(".zip")
-        ])
-        while len(files) > MAX_BACKUPS:
-            os.remove(os.path.join(BACKUP_DIR, files.pop(0)))
-    except Exception:
-        pass
+    for name in _backup_names()[:-MAX_BACKUPS]:
+        try:
+            os.remove(os.path.join(BACKUP_DIR, name))
+        except OSError:
+            pass
+
+
+def _restore_backup(path):
+    """Put the data files of a backup back and load them. Returns (restored names, damaged names).
+
+    Files are picked by their exact name and written to their fixed place, so nothing else in the
+    zip (program files of old backups, names with a path) is ever unpacked.
+    """
+    restored, damaged = [], []
+    history_name = os.path.basename(HISTORY_FILE)
+    with _backup_lock, zipfile.ZipFile(path) as zf:
+        inside, good = set(zf.namelist()), []
+        for name, (target, check) in _data_files().items():
+            if name not in inside:
+                continue
+            raw = zf.read(name)
+            try:
+                valid = check(json.loads(raw.decode("utf-8")))
+            except ValueError:
+                valid = False
+            if valid:
+                good.append((name, target, raw))
+            else:
+                damaged.append(name)
+        history = zf.read(history_name) if history_name in inside else None
+
+        os.makedirs(DATA_DIR, exist_ok=True)
+        for name, target, raw in good:
+            with open(target, "wb") as f:       # not os.replace: the file can be a Docker bind mount
+                f.write(raw)
+            restored.append(name)
+        if history is not None:
+            with tempfile.TemporaryDirectory(dir=BACKUP_DIR) as folder:
+                copy = os.path.join(folder, "history.db")
+                with open(copy, "wb") as f:
+                    f.write(history)
+                (restored if _history().restore_from(copy) else damaged).append(history_name)
+        _reload_data(restored)
+    return restored, damaged
+
+
+def _reload_data(names):
+    """Load restored files into the running app. Login, title and port wait for a restart."""
+    global SCAN_INTERVAL, PING_TIMEOUT
+    if os.path.basename(SERVERS_FILE) in names:
+        load_config()
+    if os.path.basename(SMS_CONFIG_FILE) in names:
+        load_sms_config()
+    if os.path.basename(CALENDAR_FILE) in names:
+        _load_calendar()
+    if os.path.basename(SPEEDTEST_FILE) in names:
+        _load_speedtest_history()
+    if os.path.basename(SETTINGS_FILE) in names:
+        new = _load_app_settings()
+        _cfg.update(new)
+        for key in set(_cfg) - set(new):
+            del _cfg[key]
+        try:
+            SCAN_INTERVAL = int(new.get("scan_interval", SCAN_INTERVAL))
+            PING_TIMEOUT  = int(new.get("ping_timeout",  PING_TIMEOUT))
+        except (TypeError, ValueError):
+            log_event("The restored scan or ping interval is not a number; kept the current one", "WARN")
+    if os.path.basename(HISTORY_FILE) in names:
+        # What is going on right now is newer than the backup: keep it, or jobs that checked in
+        # since then would look late and alerts that were already sent would go out again.
+        history = _history()
+        for token, (last, seen) in history.checkins().items():
+            if last > checkins.get(token, (0, False))[0]:
+                checkins[token] = [last, seen]
+        for token, (last, seen) in list(checkins.items()):
+            history.save_checkin(token, last, seen)
+        history.save_alerted(dict(level_alerted))
+        uptime_data.clear()
+        uptime_data.update(history.uptime())
 
 
 # ─── Event Logger ────────────────────────────────────────────────────────────
@@ -3011,24 +3136,20 @@ def api_config_import():
 @login_required
 def api_backups():
     """List available backup files, newest first."""
-    if not os.path.exists(BACKUP_DIR):
-        return jsonify([])
     entries = []
-    for f in sorted(os.listdir(BACKUP_DIR), reverse=True):
-        if f.startswith("backup_") and f.endswith(".zip"):
-            path = os.path.join(BACKUP_DIR, f)
-            try:
-                size = os.path.getsize(path)
-            except OSError:
-                size = 0
-            entries.append({"filename": f, "size": size})
+    for f in reversed(_backup_names()):
+        try:
+            size = os.path.getsize(os.path.join(BACKUP_DIR, f))
+        except OSError:
+            size = 0
+        entries.append({"filename": f, "size": size})
     return jsonify(entries[:MAX_BACKUPS])
 
 
 @app.route("/api/backup", methods=["POST"])
 @login_required
 def api_backup():
-    """Create a manual zip backup of all files in the script directory."""
+    """Create a manual zip backup of all data files, with the history."""
     filename = _create_backup("manual")
     if filename:
         return jsonify({"ok": True, "filename": filename})
@@ -3038,25 +3159,24 @@ def api_backup():
 @app.route("/api/restore", methods=["POST"])
 @login_required
 def api_restore():
-    """Extract a backup zip back into the script directory, then reload config."""
-    global nodes, sms_config
-    filename = request.json.get("filename", "")
-    if not filename or ".." in filename or "/" in filename or "\\" in filename:
+    """Put the data files of a backup back into the data folder, then load them."""
+    filename = (request.get_json(silent=True) or {}).get("filename")
+    if not isinstance(filename, str) or not BACKUP_NAME.fullmatch(filename):
         return jsonify({"error": "Invalid filename"}), 400
     path = os.path.join(BACKUP_DIR, filename)
     if not os.path.exists(path):
         return jsonify({"error": "Backup not found"}), 404
     try:
-        with zipfile.ZipFile(path, "r") as zf:
-            zf.extractall(_SCRIPT_DIR)
-        # Reload in-memory config from the restored files
-        load_config()
-        load_sms_config()
-        log_event(f"Restored from backup: {filename}", "INFO")
-        return jsonify({"ok": True})
+        restored, damaged = _restore_backup(path)
     except Exception as e:
         log_event(f"Restore error: {e}", "ERROR")
         return jsonify({"error": str(e)}), 500
+    if damaged:
+        log_event(f"Damaged in {filename}, not restored: {', '.join(damaged)}", "WARN")
+    if not restored:
+        return jsonify({"error": "There are no usable NOC data files in this backup"}), 400
+    log_event(f"Restored from backup: {filename} ({', '.join(restored)})", "INFO")
+    return jsonify({"ok": True, "restored": restored, "damaged": damaged})
 
 
 # ─── Speed Test ──────────────────────────────────────────────────────────────
