@@ -3,6 +3,8 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+
+## Web 5.18.1 - 2026-12-13
 - Web **backup and restore fixed**: a backup now holds your data (servers, settings, alerts, cameras, calendar, speed tests) and is stored in `backups/` in the data folder. Before, in Docker and in the desktop 3.0 program, it held the program files instead, and it was lost when the container was replaced. **Make a new backup after updating**: older ones from Docker or desktop 3.0 do not contain your data.
 - Web: **Create Backup Now** also saves the 30-day history. The automatic backup before each edit leaves it out, so saving stays fast.
 - Web: a restore only writes the NOC's own data files, never program files, and skips damaged ones. The settings, calendar and history are loaded at once; name, login and port apply after a restart.
