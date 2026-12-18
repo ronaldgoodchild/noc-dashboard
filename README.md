@@ -12,6 +12,12 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
 
+## Video tour
+
+[![Narrated video tour of NOC Dashboard on YouTube](docs/screenshots/video-tour.jpg)](https://youtu.be/G7gqv_Z9LRM)
+
+*▶ [Watch the narrated tour on YouTube](https://youtu.be/G7gqv_Z9LRM) (2:40): every edition, alerts, reports and the Linux install. It uses made-up servers.*
+
 ## Screenshots
 
 ![Demo](docs/screenshots/demo.gif)

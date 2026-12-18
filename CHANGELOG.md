@@ -3,6 +3,7 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- README: a narrated **video tour** on YouTube (https://youtu.be/G7gqv_Z9LRM), with a picture that opens it.
 - New **one-command Linux install** (`linux/install.sh`): `curl -fsSL https://raw.githubusercontent.com/ronaldgoodchild/noc-dashboard/main/linux/install.sh | sudo bash` installs the web edition as a systemd service on Debian/Ubuntu or RHEL-family servers (user `noc`, code in `/opt/noc-dashboard`, data in `/var/lib/noc-dashboard`) and prints the first login. Options: `--port`, `--lan`, `--nginx DOMAIN` / `--apache DOMAIN` (with an offer to get HTTPS from certbot), `--update`, `--uninstall` (keeps the data unless `--purge`). Safe to run again. Example systemd, nginx and Apache files and a guide are in `linux/`; CI installs it for real on Ubuntu, Debian 12 and Rocky 9.
 
 ## Portable 1.0.2 - 2026-12-17
