@@ -1,0 +1,42 @@
+# Example systemd unit for NOC Dashboard (web edition).
+# install.sh writes this for you; copy it by hand only if you install manually:
+#   sudo cp linux/noc-dashboard.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now noc-dashboard
+# install.sh keeps host/port in /etc/default/noc-dashboard instead of hard-coding them.
+
+[Unit]
+Description=NOC Dashboard (web edition)
+Documentation=https://github.com/ronaldgoodchild/noc-dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=noc
+Group=noc
+WorkingDirectory=/opt/noc-dashboard
+Environment=NOC_DATA_DIR=/var/lib/noc-dashboard
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# 127.0.0.1 = only reachable through the web server in front; use 0.0.0.0 for the whole LAN
+ExecStart=/opt/noc-dashboard/.venv/bin/python web/noc_web.py --host 127.0.0.1 --port 8082
+Restart=on-failure
+RestartSec=5
+
+# ping needs raw sockets; a port below 1024 needs NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_RAW CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/noc-dashboard
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

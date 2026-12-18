@@ -104,6 +104,14 @@ python web/noc_web.py --host 127.0.0.1 --port 9000  # local access on port 9000
 local-only access. These launch options do not rewrite saved settings.
 Run `python web/noc_web.py --help` to see the options without starting the app.
 
+**Linux server (systemd, optional nginx/Apache + HTTPS):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ronaldgoodchild/noc-dashboard/main/linux/install.sh | sudo bash
+```
+Installs the web edition as the `noc-dashboard` service, keeps data in `/var/lib/noc-dashboard` and prints the first login.
+Add `--nginx noc.example.com` or `--apache noc.example.com` for a site on your web server, `--lan` to open it from the LAN directly.
+Safe to run again; `--update` and `--uninstall` too. See [`linux/README.md`](linux/README.md).
+
 **Docker:**
 ```bash
 docker compose up -d --build     # then open http://localhost:8082

@@ -45,3 +45,45 @@ jobs:
           exit 1
       - name: Validate compose file
         run: docker compose config -q
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the Linux installer scripts
+        run: shellcheck -x linux/install.sh tests/linux_install_test.sh
+  linux-install:
+    # Real install with systemd: on the Ubuntu runner itself, and in clean Debian / Rocky containers
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { box: ubuntu-runner, proxy: nginx }
+          - { box: "debian:12", proxy: apache }
+          - { box: "rockylinux:9", proxy: nginx }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the checkout on a named branch for the installer
+        run: git checkout -B ci-test
+      - name: Install, re-run, update and uninstall (Ubuntu runner)
+        if: matrix.box == 'ubuntu-runner'
+        run: sudo bash tests/linux_install_test.sh "$PWD" ci-test ${{ matrix.proxy }}
+      - name: Install, re-run, update and uninstall (${{ matrix.box }} container with systemd)
+        if: matrix.box != 'ubuntu-runner'
+        run: |
+          if [[ "${{ matrix.box }}" == debian* ]]; then
+            prep="apt-get update -q && apt-get install -y -q systemd systemd-sysv curl iproute2 && rm -f /etc/apt/apt.conf.d/docker-clean"
+          else
+            prep="dnf install -y -q systemd iproute procps-ng util-linux && dnf clean all"
+          fi
+          printf 'FROM %s\nRUN %s\nSTOPSIGNAL SIGRTMIN+3\nCMD ["/sbin/init"]\n' "${{ matrix.box }}" "$prep" > Dockerfile.systemd
+          docker build -q -t noc-systemd -f Dockerfile.systemd .
+          docker run -d --name box --privileged --cgroupns=host \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v "$PWD":/src:ro noc-systemd
+          for i in $(seq 1 30); do
+            state=$(docker exec box systemctl is-system-running 2>/dev/null || true)
+            case "$state" in running|degraded) break ;; esac
+            sleep 1
+          done
+          echo "systemd: $state"
+          docker exec box bash /src/tests/linux_install_test.sh /src ci-test ${{ matrix.proxy }}
