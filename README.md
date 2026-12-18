@@ -14,7 +14,7 @@ Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processe
 
 ## Video tour
 
-[![Narrated video tour of NOC Dashboard on YouTube](https://img.youtube.com/vi/G7gqv_Z9LRM/maxresdefault.jpg)](https://youtu.be/G7gqv_Z9LRM)
+[![Narrated video tour of NOC Dashboard on YouTube](docs/screenshots/video-tour.jpg)](https://youtu.be/G7gqv_Z9LRM)
 
 *▶ [Watch the narrated tour on YouTube](https://youtu.be/G7gqv_Z9LRM) (2:40): every edition, alerts, reports and the Linux install. It uses made-up servers.*
 
