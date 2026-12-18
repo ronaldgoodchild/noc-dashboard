@@ -1,0 +1,4 @@
+-r ../web/requirements.txt
+customtkinter>=5.2    # the control window
+pystray>=0.19         # system tray icon
+pillow>=10            # tray icon picture

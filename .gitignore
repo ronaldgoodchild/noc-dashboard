@@ -20,3 +20,6 @@ noc_agent_settings.json
 noc_events*.log
 backups/
 *.log
+
+# Portable edition: data folder made when run from source
+portable/NOC-Data/
