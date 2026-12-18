@@ -92,6 +92,7 @@ function renderSummary() {
         pill.title = `${s.online || 0}/${active} online, ${s.maintenance || 0} in maintenance`
             + (downNames.length ? '\nDown: ' + downNames.join(', ') : '');
     }
+    renderMaintPill();
     const header = document.getElementById('mainHeader');
     if (header) {
         header.classList.remove('health-good', 'health-warn', 'health-bad');
@@ -208,6 +209,7 @@ function renderGroups() {
         if (currentFilter.type === 'group'     && (n.group || 'Ungrouped') !== currentFilter.value) return false;
         if (currentFilter.type === 'favorites' && !n.favorite) return false;
         if (currentFilter.type === 'offline'   && (n.online || n.in_maintenance)) return false;
+        if (currentFilter.type === 'maint'     && !n.in_maintenance) return false;
         return true;
     });
 
@@ -233,7 +235,8 @@ function renderGroups() {
         const shown  = view === 'down' ? down : gnodes;
         const online = gnodes.filter(n => n.online && !n.in_maintenance).length;
         const total  = gnodes.length;
-        const badgeColor = online === total ? 'var(--green)' : online > 0 ? 'var(--yellow)' : 'var(--red)';
+        const active = gnodes.filter(n => !n.in_maintenance).length;   // maintenance is not "down"
+        const badgeColor = !active ? 'var(--orange)' : online === active ? 'var(--green)' : online > 0 ? 'var(--yellow)' : 'var(--red)';
         return `
         <div class="group-section${down.length ? ' has-down' : ''}" data-group="${escAttr(g)}" style="border-color:${color}40;">
             <div class="group-header" style="border-bottom-color:${color}22;">
@@ -297,12 +300,15 @@ function renderSidebar() {
     let html = item('all', '', '🗂️', 'All servers', nodes.length);
     [...groupMap.entries()].forEach(([g, gnodes]) => {
         const online = gnodes.filter(n => n.online && !n.in_maintenance).length;
-        const dotColor = online === gnodes.length ? 'var(--green)' : online > 0 ? 'var(--yellow)' : 'var(--red)';
+        const active = gnodes.filter(n => !n.in_maintenance).length;
+        const dotColor = !active ? 'var(--orange)' : online === active ? 'var(--green)' : online > 0 ? 'var(--yellow)' : 'var(--red)';
         html += item('group', g, getGroupIcon(g), g, `${online}/${gnodes.length}`, { dotColor });
     });
     html += '<div class="sb-divider"></div>';
     html += item('favorites', '', '⭐', 'Favorites', favCount);
     html += item('offline', '', '⚠️', 'Offline', offCount, { countColor: offCount > 0 ? 'var(--red)' : '' });
+    const maintCount = nodes.filter(n => n.in_maintenance).length;
+    if (maintCount) html += item('maint', '', '🔧', 'Maintenance', maintCount, { countColor: 'var(--orange)' });
 
     nav.innerHTML = html;
     nav.onclick = e => {
@@ -462,6 +468,10 @@ function renderMiniCard(n) {
     const sparkHtml = (!hasGlances && n.sparkline && n.sparkline.length > 3)
         ? `<div class="mini-sparkline">${renderSparkline(n.sparkline)}</div>` : '';
 
+    // Maintenance: how long, since when, and why (stays until turned off unless a window was picked)
+    const maintLine = isMaint ? `<div class="mini-maint" title="${escAttr(maintTooltip(n))}">🔧 ${escHtml(maintSummary(n))}${
+        n.maint_note ? ` — ${escHtml(n.maint_note)}` : ''}</div>` : '';
+
     // Last-seen line for offline nodes
     const lastSeen = (!n.online && !n.in_maintenance && n.last_check && n.last_check !== 'never')
         ? `<div class="mini-lastseen">⏱ Last seen: ${escHtml(n.last_check)}</div>` : '';
@@ -525,6 +535,7 @@ function renderMiniCard(n) {
             ${hosts ? `<div class="mini-hosts">${hosts}</div>` : ''}
             ${stats}
             ${sparkHtml}
+            ${maintLine}
             ${lastSeen}
             ${checkNote}
             ${notesBadge}
@@ -543,7 +554,7 @@ function renderMiniCard(n) {
             <button class="btn btn-sm btn-outline" onclick="showTraceroute('${escHtml(n.ip)}')">🗺️ Trace</button>
             <button class="btn btn-sm btn-outline" onclick="showNslookup('${escHtml(n.ip)}')">🌐 NS</button>`}
             <a class="btn btn-sm btn-outline" style="text-decoration:none;" target="_blank" href="/report/${encodeURIComponent(n.ip)}">📋 Report</a>
-            <button class="btn btn-sm btn-outline" onclick="toggleMaintenance('${escHtml(n.ip)}')">🔧 Maint</button>
+            <button class="btn btn-sm ${isMaint ? 'btn-maint-on' : 'btn-outline'}" onclick="toggleMaintenance('${escHtml(n.ip)}')">${isMaint ? '✅ End Maint' : '🔧 Maint'}</button>
             ${copyBtn}
             <button class="btn btn-sm btn-outline" onclick="showEditServer('${escHtml(n.ip)}')">✏️ Edit</button>
             <button class="btn btn-sm btn-danger"  onclick="deleteServer('${escHtml(n.ip)}')">🗑️ Del</button>
@@ -645,8 +656,16 @@ function bulkSelectAll() {
 async function bulkMaintenance(action) {
     const ips = _selectedIps();
     if (!ips.length) { toast('No servers selected', 'info'); return; }
+    if (action === 'enter') {
+        pickMaintenance(`${ips.length} server${ips.length === 1 ? '' : 's'}`, async (duration, note) => {
+            await api('/api/bulk-maintenance', { method:'POST', body:JSON.stringify({ips, action, duration, note}) });
+            toast(`🔧 Maintenance ON for ${ips.length} servers`, 'success');
+            fetchStatus();
+        });
+        return;
+    }
     await api('/api/bulk-maintenance', { method:'POST', body:JSON.stringify({ips, action}) });
-    toast(`🔧 Maintenance ${action === 'enter' ? 'ON' : 'OFF'} for ${ips.length} servers`, 'success');
+    toast(`✅ Maintenance OFF for ${ips.length} servers`, 'success');
     fetchStatus();
 }
 async function bulkMoveGroup() {
@@ -1471,9 +1490,76 @@ function _glancesDetailRow(ip, data, shareUsage) {
 }
 
 async function toggleMaintenance(ip) {
-    const data = await api('/api/maintenance', { method: 'POST', body: JSON.stringify({ ip, action: 'toggle', duration: 30 }) });
-    toast(`🔧 Maintenance ${data.status === 'entered' ? 'ON' : 'OFF'} for ${ip}`, 'success');
-    fetchStatus();
+    const n = (state.nodes || []).find(x => x.ip === ip);
+    const name = n ? n.name : ip;
+    if (n && n.in_maintenance) {
+        await api('/api/maintenance', { method: 'POST', body: JSON.stringify({ ip, action: 'exit' }) });
+        toast(`✅ Maintenance OFF for ${name}`, 'success');
+        fetchStatus();
+        return;
+    }
+    pickMaintenance(name, async (duration, note) => {
+        await api('/api/maintenance', { method: 'POST', body: JSON.stringify({ ip, action: 'enter', duration, note }) });
+        toast(`🔧 Maintenance ON for ${name}`, 'success');
+        fetchStatus();
+    });
+}
+
+// ─── Maintenance: picker, wording, header reminder ─────────────────────────
+const MAINT_CHOICES = [[0, 'Until I turn it off'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'],
+                       [1440, '24 hours'], [10080, '1 week']];
+
+function pickMaintenance(what, onPick) {
+    const opts = MAINT_CHOICES.map(([m, label], i) =>
+        `<label class="maint-choice"><input type="radio" name="maintDur" value="${m}" ${i === 0 ? 'checked' : ''}> ${label}</label>`).join('');
+    openModal(`🔧 Maintenance — ${escHtml(what)}`, `
+        <p style="margin:0 0 0.6rem;color:var(--text-dim);font-size:0.85rem;">No alerts and not counted as down while in maintenance.
+        It stays on after a restart.</p>
+        <div class="maint-choices">${opts}</div>
+        <div class="form-row" style="margin-top:0.8rem;"><label>Note (optional)</label>
+            <input id="maintNote" maxlength="200" placeholder="e.g. replacing disks"></div>`,
+        [{ text: '🔧 Turn on maintenance', onclick: () => {
+            const duration = Number((document.querySelector('input[name="maintDur"]:checked') || {}).value || 0);
+            const note = (document.getElementById('maintNote') || {}).value || '';
+            closeModal();
+            onPick(duration, note.trim());
+        } }]);
+}
+
+function _fmtSpan(seconds) {
+    seconds = Math.max(0, Math.round(seconds));
+    const d = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600), m = Math.floor(seconds % 3600 / 60);
+    if (d) return `${d}d ${h}h`;
+    if (h) return `${h}h ${m}m`;
+    return `${Math.max(m, 1)}m`;
+}
+function _fmtWhen(ts) {
+    const d = new Date(ts * 1000), today = new Date().toDateString() === d.toDateString();
+    return (today ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ')
+        + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+function maintSummary(n) {
+    const now = Date.now() / 1000;
+    if (n.maint_until) return `Maintenance — ends in ${_fmtSpan(n.maint_until - now)}`;
+    return 'Maintenance — until turned off' + (n.maint_since ? ` (${_fmtSpan(now - n.maint_since)} so far)` : '');
+}
+function maintTooltip(n) {
+    return (n.maint_since ? `Since ${_fmtWhen(n.maint_since)}` : 'In maintenance')
+        + (n.maint_until ? `, ends ${_fmtWhen(n.maint_until)}` : ', until someone turns it off');
+}
+
+// Header reminder: which servers are in maintenance, always in view; click shows only them
+function renderMaintPill() {
+    const pill = document.getElementById('maintPill');
+    if (!pill) return;
+    const list = (state.nodes || []).filter(n => n.in_maintenance);
+    pill.style.display = list.length ? '' : 'none';
+    if (!list.length) return;
+    const names = list.map(n => n.name);
+    document.getElementById('maintPillText').textContent =
+        `${list.length} in maintenance: ` + names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : '');
+    pill.title = list.map(n => `${n.name}: ${maintTooltip(n)}${n.maint_note ? ' — ' + n.maint_note : ''}`).join('\n')
+        + '\n\nClick to show only these servers';
 }
 
 async function wakeOnLan(mac) {
@@ -2270,6 +2356,8 @@ async function showAppSettings() {
                 <input id="s_cert_alert_days" type="number" min="0" max="365" value="${s.cert_alert_days ?? 14}"></div>
             <div class="form-row"><label>Alert after <span style="font-size:0.68rem;color:var(--text-dim)">(failed checks in a row)</span></label>
                 <input id="s_alert_after_fails" type="number" min="1" max="100" value="${s.alert_after_fails ?? 2}"></div>
+            <div class="form-row"><label>Maintenance reminder <span style="font-size:0.68rem;color:var(--text-dim)">(hours between messages, 0 = off)</span></label>
+                <input id="s_maint_reminder_hours" type="number" min="0" max="720" value="${s.maint_reminder_hours ?? 24}"></div>
         </div>
 
         <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin-bottom:0.75rem;font-size:0.85rem;">
@@ -2310,6 +2398,7 @@ async function saveAppSettings() {
         load_alert_minutes: Math.max(0, parseInt(document.getElementById('s_load_alert_minutes').value) || 0),
         cert_alert_days: Math.max(0, parseInt(document.getElementById('s_cert_alert_days').value) || 0),
         alert_after_fails: Math.max(1, parseInt(document.getElementById('s_alert_after_fails').value) || 2),
+        maint_reminder_hours: Math.max(0, parseInt(document.getElementById('s_maint_reminder_hours').value) || 0),
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }
     if (!data.auth_user) { toast('❌ Username cannot be empty', 'danger'); return; }

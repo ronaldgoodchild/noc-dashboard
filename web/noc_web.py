@@ -62,6 +62,7 @@ SPEEDTEST_FILE  = os.path.join(DATA_DIR, "noc_speedtest.json")
 HISTORY_FILE    = os.path.join(DATA_DIR, "noc_history.db")
 CALENDAR_FILE   = os.path.join(DATA_DIR, "noc_calendar.json")
 CAMERAS_FILE    = os.path.join(DATA_DIR, "noc_cameras.json")
+MAINT_FILE      = os.path.join(DATA_DIR, "noc_maintenance.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
 STATUS_FILE = os.path.join(DATA_DIR, "noc_status.json")
 try:
@@ -208,7 +209,7 @@ prev_statuses = {}        # ip_key -> bool (for change detection)
 ping_history = {}         # ip_key -> deque of ms values (-1 = offline)
 uptime_data = {}          # ip_key -> {"up": int, "total": int}
 maintenance_ips = set()
-maintenance_timers = {}   # ip -> {"end": timestamp, "label": str}
+maintenance_timers = {}   # ip -> {"end": timestamp or None (until turned off), "since": timestamp, "note": str}
 event_log = deque(maxlen=1000)
 sms_config = {}
 sms_cooldowns = {}
@@ -423,6 +424,7 @@ def _data_files():
         (CAMERAS_FILE, _is_list),
         (CALENDAR_FILE, _is_object),
         (SPEEDTEST_FILE, _is_object),
+        (MAINT_FILE, _is_object),
     )}
 
 
@@ -527,6 +529,8 @@ def _reload_data(names):
         _load_calendar()
     if os.path.basename(SPEEDTEST_FILE) in names:
         _load_speedtest_history()
+    if os.path.basename(MAINT_FILE) in names:
+        _load_maintenance()
     if os.path.basename(SETTINGS_FILE) in names:
         new = _load_app_settings()
         _cfg.update(new)
@@ -776,6 +780,116 @@ def send_sms_for_ip(ip, name, online=False, ms=0, reason=""):
         body = f"[NOC ALERT] {name} went OFFLINE at {timestamp}" + (f": {reason}" if reason else "")
     send_alert(subject, body, online=online)
     log_event(f"Alert sent: {subject}", "INFO")
+
+
+# ─── Maintenance mode (noc_maintenance.json) ─────────────────────────────────
+# A server in maintenance is not alerted on and not counted as down. It stays in maintenance
+# until someone turns it off, or until the end time picked when it was turned on. Saved to disk,
+# so a restart or an update does not quietly switch it off.
+
+MAINT_MAX_MINUTES = 60 * 24 * 30     # longest timed window: 30 days
+
+
+def _maint_minutes(value):
+    """Minutes from a request: None (or 0, "", "off") = until turned off; else 1 to 30 days."""
+    if value in (None, "", 0, "0", "forever", "off", "until_off"):
+        return None
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return None
+    return max(1, min(minutes, MAINT_MAX_MINUTES)) if minutes > 0 else None
+
+
+def _save_maintenance():
+    data = {ip: maintenance_timers.get(ip, {"end": None, "since": time.time(), "note": ""})
+            for ip in maintenance_ips}
+    try:
+        tmp = MAINT_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, MAINT_FILE)
+    except OSError as e:
+        log_event(f"Could not save maintenance list: {e}", "ERROR")
+
+
+def _load_maintenance():
+    """Put back the servers that were in maintenance before the restart."""
+    try:
+        with open(MAINT_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict):
+        return
+    maintenance_ips.clear()
+    maintenance_timers.clear()
+    for ip, info in data.items():
+        info = info if isinstance(info, dict) else {}
+        end = info.get("end")
+        end = end if isinstance(end, (int, float)) else None
+        if end is not None and end <= time.time():
+            continue                                   # its window ended while the NOC was off
+        maintenance_ips.add(ip)
+        maintenance_timers[ip] = {"end": end, "since": info.get("since") or time.time(),
+                                  "note": str(info.get("note") or "")[:200],
+                                  "reminded": info.get("reminded")}
+    if maintenance_ips:
+        log_event(f"🔧 {len(maintenance_ips)} server(s) still in maintenance after restart", "INFO")
+
+
+def _set_maintenance(ip, minutes=None, note=""):
+    since = maintenance_timers.get(ip, {}).get("since") if ip in maintenance_ips else None
+    maintenance_ips.add(ip)
+    maintenance_timers[ip] = {
+        "end": time.time() + minutes * 60 if minutes else None,
+        "since": since or time.time(),     # changing the end time keeps the original start
+        "note": str(note or "")[:200],
+        "reminded": maintenance_timers.get(ip, {}).get("reminded") if since else None,
+    }
+
+
+def _clear_maintenance(ip):
+    maintenance_ips.discard(ip)
+    maintenance_timers.pop(ip, None)
+
+
+def _maintenance_reminders(now=None):
+    """At most one message per server per day (maint_reminder_hours, default 24; 0 = never) saying
+    it is still in maintenance, so it is not forgotten. Servers that are due go out in ONE message.
+    Down/up alerts for servers in maintenance are never sent."""
+    hours = _limit("maint_reminder_hours", 24)
+    if hours <= 0 or not maintenance_ips:
+        return []
+    now = now or time.time()
+    due = []
+    for ip in sorted(maintenance_ips):
+        timer = maintenance_timers.setdefault(ip, {"end": None, "since": now, "note": ""})
+        last = timer.get("reminded") or timer.get("since") or now
+        if now - last >= hours * 3600:
+            due.append(ip)
+    if not due:
+        return []
+    lines = []
+    for ip in due:
+        timer = maintenance_timers[ip]
+        days = (now - (timer.get("since") or now)) / 86400
+        since = datetime.fromtimestamp(timer.get("since") or now).strftime("%b %d %I:%M %p")
+        lines.append(f"{_find_name_for_ip(ip)} ({ip}) since {since} ({days:.1f} days)"
+                     + (f" - {timer['note']}" if timer.get("note") else ""))
+        timer["reminded"] = now
+    subject = f"NOC: {len(due)} server{'s' if len(due) != 1 else ''} still in maintenance"
+    send_alert(subject, "[NOC] Still in maintenance (no alerts are sent for these):\n" + "\n".join(lines),
+               online=True)
+    log_event(f"🔧 Maintenance reminder sent: {', '.join(_find_name_for_ip(ip) for ip in due)}", "INFO")
+    _save_maintenance()
+    return due
+
+
+def _maint_text(minutes):
+    if not minutes:
+        return "until turned off"
+    return f"{minutes // 60}h" if minutes % 60 == 0 else f"{minutes}m"
 
 
 # ─── Network Scanning ───────────────────────────────────────────────────────
@@ -1076,15 +1190,18 @@ def do_scan():
         # Write backwards-compatible JSON for PHP NOC page
         _write_status_json(finished, now_str)
 
-        # Check maintenance timers
-        expired = []
-        for ip, timer in maintenance_timers.items():
-            if time.time() > timer["end"]:
-                expired.append(ip)
+        # Timed maintenance windows that are over ("until turned off" ones have no end)
+        expired = [ip for ip, timer in list(maintenance_timers.items())
+                   if timer.get("end") is not None and time.time() > timer["end"]]
         for ip in expired:
-            maintenance_ips.discard(ip)
-            del maintenance_timers[ip]
-            log_event(f"🔧 Maintenance ended for {ip}", "INFO")
+            _clear_maintenance(ip)
+            log_event(f"🔧 Maintenance window ended for {_find_name_for_ip(ip)} ({ip})", "INFO")
+        if expired:
+            _save_maintenance()
+        try:
+            _maintenance_reminders()
+        except Exception as e:                       # a failed message must not stop the scanner
+            log_event(f"Maintenance reminder failed: {e}", "ERROR")
 
         # Refresh inline service stats in background (non-blocking)
         threading.Thread(target=fetch_all_service_stats, daemon=True).start()
@@ -2677,6 +2794,9 @@ def api_status():
             "check_note": _check_note(node, status),
             "public_status": bool(node.get("public_status")),
             "in_maintenance": ip in maintenance_ips,
+            "maint_until": maintenance_timers.get(ip, {}).get("end") if ip in maintenance_ips else None,
+            "maint_since": maintenance_timers.get(ip, {}).get("since") if ip in maintenance_ips else None,
+            "maint_note": maintenance_timers.get(ip, {}).get("note", "") if ip in maintenance_ips else "",
             "sparkline": hist,
             "uptime_pct": uptime_pct,
             "stats": service_stats.get(ip, []),
@@ -2743,29 +2863,25 @@ def api_wol():
 @app.route("/api/maintenance", methods=["POST"])
 @login_required
 def api_maintenance():
-    """Toggle maintenance mode for an IP."""
-    ip = request.json.get("ip", "")
-    action = request.json.get("action", "toggle")
-    duration = int(request.json.get("duration", 30))  # minutes
+    """Turn maintenance on/off for an IP. duration = minutes; missing or 0 = until turned off."""
+    body = request.get_json(silent=True) or {}
+    ip = str(body.get("ip", "")).strip()
+    action = body.get("action", "toggle")
+    minutes = _maint_minutes(body.get("duration"))
 
     if not ip:
         return jsonify({"error": "No IP"}), 400
 
+    name = _find_name_for_ip(ip)
     if action == "enter" or (action == "toggle" and ip not in maintenance_ips):
-        maintenance_ips.add(ip)
-        maintenance_timers[ip] = {
-            "end": time.time() + duration * 60,
-            "label": f"{duration}m maintenance",
-        }
-        name = _find_name_for_ip(ip)
-        log_event(f"🔧 Maintenance mode ON for {name} ({ip}) — {duration}m", "WARN")
-        return jsonify({"ok": True, "status": "entered"})
-    else:
-        maintenance_ips.discard(ip)
-        maintenance_timers.pop(ip, None)
-        name = _find_name_for_ip(ip)
-        log_event(f"🔧 Maintenance mode OFF for {name} ({ip})", "INFO")
-        return jsonify({"ok": True, "status": "exited"})
+        _set_maintenance(ip, minutes, body.get("note", ""))
+        _save_maintenance()
+        log_event(f"🔧 Maintenance mode ON for {name} ({ip}) — {_maint_text(minutes)}", "WARN")
+        return jsonify({"ok": True, "status": "entered", "until": maintenance_timers[ip]["end"]})
+    _clear_maintenance(ip)
+    _save_maintenance()
+    log_event(f"🔧 Maintenance mode OFF for {name} ({ip})", "INFO")
+    return jsonify({"ok": True, "status": "exited"})
 
 
 @app.route("/api/system-info", methods=["POST"])
@@ -3427,16 +3543,18 @@ def api_nslookup():
 @login_required
 def api_bulk_maintenance():
     """Enter or exit maintenance for a list of IPs."""
-    ips    = request.json.get("ips", [])
-    action = request.json.get("action", "enter")
+    body   = request.get_json(silent=True) or {}
+    ips    = [str(ip) for ip in body.get("ips", []) if ip]
+    action = body.get("action", "enter")
+    minutes = _maint_minutes(body.get("duration"))
     for ip in ips:
         if action == "enter":
-            maintenance_ips.add(ip)
-            maintenance_timers[ip] = {"end": time.time() + 1800, "label": "bulk"}
+            _set_maintenance(ip, minutes, body.get("note", ""))
         else:
-            maintenance_ips.discard(ip)
-            maintenance_timers.pop(ip, None)
-    log_event(f"Bulk maintenance {action} for {len(ips)} servers", "WARN")
+            _clear_maintenance(ip)
+    _save_maintenance()
+    when = f" — {_maint_text(minutes)}" if action == "enter" else ""
+    log_event(f"🔧 Bulk maintenance {action} for {len(ips)} servers{when}", "WARN")
     return jsonify({"ok": True})
 
 
@@ -3685,7 +3803,8 @@ def api_settings():
         data = request.json or {}
         # coerce numeric fields
         for key in ("scan_interval", "ping_timeout", "port", "disk_alert_pct",
-                    "load_alert_pct", "load_alert_minutes", "cert_alert_days", "alert_after_fails"):
+                    "load_alert_pct", "load_alert_minutes", "cert_alert_days", "alert_after_fails",
+                    "maint_reminder_hours"):
             if key in data:
                 try:
                     data[key] = int(data[key])
@@ -3724,6 +3843,7 @@ def api_settings():
     cfg.setdefault("load_alert_minutes", 10)
     cfg.setdefault("cert_alert_days", 14)
     cfg.setdefault("alert_after_fails", 2)
+    cfg.setdefault("maint_reminder_hours", 24)
     cfg.setdefault("show_calendar", False)
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
     return jsonify(cfg)
@@ -3776,6 +3896,7 @@ def main(options=None):
         pass  # status file directory unavailable on this platform — non-fatal
     load_config()
     load_sms_config()
+    _load_maintenance()
     _start_history()
     log_event(f"{APP_NAME} v{APP_VERSION} starting — {len(nodes)} nodes configured", "INFO")
 
