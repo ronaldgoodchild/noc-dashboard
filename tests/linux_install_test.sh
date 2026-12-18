@@ -29,7 +29,8 @@ wait_code() {  # [curl args...] url: wait until the NOC login page answers
 listens_on() { grep -qx "$1" <<<"$(ss -ltnH | awk '{print $4}')"; }
 
 # the checkout belongs to another user in CI (git itself is installed by the installer)
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+# (older git only reads safe.directory from the global/system file, not from the environment)
+printf '[safe]\n\tdirectory = *\n' >> "${HOME:-/root}/.gitconfig"
 
 # 1. fresh install behind the web server
 run "--$PROXY" "$DOMAIN" --no-certbot
