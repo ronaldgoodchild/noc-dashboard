@@ -419,7 +419,8 @@ body {
 .mini-card:hover { transform: translateY(-1px); }
 .mini-card.card-online  { border-color: rgba(34,197,94,0.5);  box-shadow: 0 0 0 1px rgba(34,197,94,0.15),  0 0 14px rgba(34,197,94,0.08); }
 .mini-card.card-offline { border-color: rgba(239,68,68,0.6);  animation: pulse-card-red 2s ease-in-out infinite; }
-.mini-card.card-maint   { border-color: rgba(59,130,246,0.5); box-shadow: 0 0 0 1px rgba(59,130,246,0.15); }
+.mini-card.card-maint   { border-color: rgba(249,115,22,0.6); box-shadow: 0 0 0 1px rgba(249,115,22,0.2);
+    background-image: repeating-linear-gradient(135deg, rgba(249,115,22,0.07) 0 10px, transparent 10px 20px); }
 
 /* Status dot — top-right */
 .mini-dot {
@@ -430,7 +431,7 @@ body {
 }
 .mini-dot.status-online  { background: var(--green); box-shadow: 0 0 7px rgba(34,197,94,.7); }
 .mini-dot.status-offline { background: var(--red);   box-shadow: 0 0 7px rgba(239,68,68,.7); animation: pulse-red 2s infinite; }
-.mini-dot.status-maint   { background: #2196F3;      box-shadow: 0 0 7px rgba(33,150,243,.7); }
+.mini-dot.status-maint   { background: var(--orange); box-shadow: 0 0 7px rgba(249,115,22,.7); }
 
 /* Header — left-hand identity block of the wide bar */
 .mini-header {
@@ -461,7 +462,7 @@ body {
 .mini-ms   { font-size: 0.64rem; padding: 0.12rem 0.45rem; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
 .mini-ms.is-online  { background: rgba(34,197,94,0.15);  color: var(--green); }
 .mini-ms.is-offline { background: rgba(239,68,68,0.15);  color: var(--red); }
-.mini-ms.is-maint   { background: rgba(59,130,246,0.15); color: var(--accent); }
+.mini-ms.is-maint   { background: rgba(249,115,22,0.16); color: var(--orange); }
 
 /* Body — middle section, flexes to fill the rest of the wide bar. Its own
    children (tags/conns/uptime/hosts/stats/etc.) sit side by side too
@@ -883,3 +884,14 @@ body {
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: var(--card-border); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+/* ── Maintenance (stays on until turned off) ── */
+.maint-pill { cursor: pointer; margin-left: 0.5rem; background: rgba(249,115,22,0.14); color: var(--orange);
+    border-color: rgba(249,115,22,0.45); }
+.maint-pill:hover { background: rgba(249,115,22,0.24); }
+.mini-maint { font-size: 0.74rem; font-weight: 600; color: var(--orange); margin-top: 0.2rem; }
+.btn-maint-on { background: rgba(249,115,22,0.16); color: var(--orange); border: 1px solid rgba(249,115,22,0.5); }
+.maint-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+.maint-choice { display: flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.6rem; border-radius: 8px;
+    border: 1px solid var(--card-border); cursor: pointer; font-size: 0.88rem; }
+.maint-choice:has(input:checked) { border-color: var(--orange); background: rgba(249,115,22,0.1); }

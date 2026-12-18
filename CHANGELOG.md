@@ -3,6 +3,9 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **maintenance mode stays on until you turn it off**. Before, the 🔧 button always ended it after 30 minutes without saying so, and any restart or update cleared it. Now you pick how long (until turned off, 30 minutes, 1 hour, 4 hours, 24 hours or a week) and can add a note; it is saved in `noc_maintenance.json` (also in backups), so it survives restarts.
+- Web: servers in maintenance are easy to see: an orange striped card that says since when and until when, an orange **"N in maintenance"** reminder in the header (click it to show only those servers), and a **Maintenance** entry in the sidebar. A group whose only problem is maintenance no longer shows red.
+- Web: no down/up alerts for a server in maintenance, only **one reminder a day** that it is still in maintenance (all due servers in one message). The interval is in App Settings (*Maintenance reminder*, hours, 0 = off).
 
 ## Desktop 3.0.1 - 2026-12-13
 - Contains web edition **5.18.1**: when the program watches the servers from this PC, its backups now hold your data, and web page and certificate checks, check-ins, Telegram / Pushover / webhook alerts, the status page and CSV downloads are there too. **Make a new backup after updating.**
