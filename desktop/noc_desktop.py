@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-APP_VERSION = "3.0.1"
+APP_VERSION = "3.0.2"
 APP_NAME = "REGTeches NOC Dashboard"
 LOCAL_PORT = 47082          # fixed, so the page keeps its saved theme and "Got it" list
 HERE = os.path.dirname(os.path.abspath(__file__))

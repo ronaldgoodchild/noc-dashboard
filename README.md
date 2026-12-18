@@ -6,7 +6,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
-| **Desktop** (v3.0.1) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
+| **Desktop** (v3.0.2) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
 | **Web** (v5.19.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
@@ -30,7 +30,7 @@ The pictures use made-up servers.
 
 ## Download (Windows desktop edition)
 
-Grab **NOC-Dashboard-3.0.1-win64.exe** from the [desktop 3.0.1 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/desktop-v3.0.1) - no Python needed. It uses the Edge WebView2 that comes with Windows 10 and 11.
+Grab **NOC-Dashboard-3.0.2-win64.exe** from the [desktop 3.0.2 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/desktop-v3.0.2) - no Python needed. It uses the Edge WebView2 that comes with Windows 10 and 11.
 
 On the first start you choose:
 - **Connect to my NOC**: shows the web edition that already runs on your server or NAS, with the same servers, history and alerts.
