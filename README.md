@@ -2,12 +2,13 @@
 
 A free, self-hosted **Network Operations Center** for home labs and small IT shops: see at a glance whether your servers, NAS boxes, cameras and services are up, get **text-message alerts** the second something drops, and jump straight into RDP / SMB / SSH / web UIs.
 
-> Built by a working IT technician who wanted to know a server was down *before* the client called. Two editions, both free.
+> Built by a working IT technician who wanted to know a server was down *before* the client called. Three editions, all free.
 
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
 | **Desktop** (v3.0.2) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
 | **Web** (v5.19.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
+| **Portable** (v1.0.2, web 5.19.0) | [`portable/`](portable/) | One Windows EXE: the web edition + a small control window | Try it in a minute, or run a NOC on any PC and open it from your phone |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
 
@@ -63,6 +64,16 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - JSON config import/export, automatic backups before each edit, and restore
 - Dark theme designed for wall displays
 
+## Download (Windows portable edition)
+
+Grab **NOC-Portable-1.0.2-win64.exe** from the [portable 1.0.2 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/portable-v1.0.2), put it in any folder (or on a USB stick) and run it - no Python, no install. It starts the web edition on this PC, opens it in your browser and shows a small control window with the address and the login.
+
+- First start makes a random login and loads a few **test servers** (this PC, your router, public DNS servers, a website and one that is always down), so you see how it works right away. Remove them with **Remove Test Servers** and add your own.
+- Other devices on your network (your phone, a wall screen) can open it too; Windows Firewall asks once. Turn that off in the window if you only want this PC.
+- Closing the window keeps it running in the system tray. Everything it saves is in the `NOC-Data` folder next to the EXE: copy both to move it.
+
+Same warning as above: the EXE is unsigned; check it against the `.sha256` file on the release. Details: [`portable/README.md`](portable/README.md).
+
 ## Quick start
 
 **Desktop (Windows):**
@@ -73,6 +84,13 @@ pip install -r desktop\requirements.txt
 python desktop\noc_desktop.py
 ```
 The old 2.5 program is still there as `desktop\noc_dashboard.py`. Build the EXE with `pip install pyinstaller` and `python desktop\build_exe.py`.
+
+**Portable (Windows):**
+```powershell
+pip install -r portable\requirements.txt
+python portable\noc_portable.py
+```
+Build the EXE with `pip install pyinstaller` and `python portable\build_portable.py`.
 
 **Web:**
 ```bash

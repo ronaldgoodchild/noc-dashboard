@@ -4,6 +4,11 @@ Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
 
+## Portable 1.0.2 - 2026-12-17
+- New **portable edition** (`portable/`): the web edition 5.19.0 in one Windows EXE with a small control window. It runs the NOC on this PC and opens it in the browser; other devices on the network can open it too. Data is kept in `NOC-Data` next to the EXE, so the folder can be copied to another PC or a USB stick.
+- First start: a random login (shown in the window) and sample **test servers** to try it out, removed in one click with **Remove Test Servers**.
+- Control window: open the dashboard, copy the address, show the login, open the data folder, import a server list or a NOC backup, back up now, port and network options; it keeps running in the system tray.
+
 ## Desktop 3.0.2 - 2026-12-17
 - Contains web edition **5.19.0** (the maintenance fix): when the program watches the servers from this PC, maintenance mode now stays on until you turn it off (or for the time you pick), survives closing and reopening the program, shows an orange card, header reminder and sidebar entry, and sends one combined reminder a day instead of down/up alerts.
 
