@@ -7,6 +7,10 @@ Reconstructed from the original development history (March - June 2026).
 - README: a narrated **video tour** on YouTube (https://youtu.be/G7gqv_Z9LRM), with a picture that opens it.
 - New **one-command Linux install** (`linux/install.sh`): `curl -fsSL https://raw.githubusercontent.com/ronaldgoodchild/noc-dashboard/main/linux/install.sh | sudo bash` installs the web edition as a systemd service on Debian/Ubuntu or RHEL-family servers (user `noc`, code in `/opt/noc-dashboard`, data in `/var/lib/noc-dashboard`) and prints the first login. Options: `--port`, `--lan`, `--nginx DOMAIN` / `--apache DOMAIN` (with an offer to get HTTPS from certbot), `--update`, `--uninstall` (keeps the data unless `--purge`). Safe to run again. Example systemd, nginx and Apache files and a guide are in `linux/`; CI installs it for real on Ubuntu, Debian 12 and Rocky 9.
 
+## Desktop 3.0.3 and Portable 1.0.4 - 2026-12-20
+- Both now contain web edition **5.20.0**: the REGTeches griffin logo in the headers and as the tab icon, and the site links under the NOC name (`header_links` setting).
+- No other changes.
+
 ## Portable 1.0.3 - 2026-12-20
 - Security update: built with **Pillow 13.0.0**, which fixes the Pillow advisories published in October and November 2026 (including the critical FlashPix decoder bug GHSA-5x8w-8jj5-q52h). The portable edition only uses Pillow to load its own tray icon, so it was not exposed in practice, but the EXE no longer contains the old library. `portable/requirements.txt` now asks for `pillow>=13.0.0`. Dependabot now also watches `portable/requirements.txt`.
 - No other changes: still web edition 5.19.0.

@@ -6,9 +6,9 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
-| **Desktop** (v3.0.2) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
+| **Desktop** (v3.0.3) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
 | **Web** (v5.20.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
-| **Portable** (v1.0.3, web 5.19.0) | [`portable/`](portable/) | One Windows EXE: the web edition + a small control window | Try it in a minute, or run a NOC on any PC and open it from your phone |
+| **Portable** (v1.0.4, web 5.20.0) | [`portable/`](portable/) | One Windows EXE: the web edition + a small control window | Try it in a minute, or run a NOC on any PC and open it from your phone |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
 
@@ -37,7 +37,7 @@ The pictures use made-up servers.
 
 ## Download (Windows desktop edition)
 
-Grab **NOC-Dashboard-3.0.2-win64.exe** from the [desktop 3.0.2 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/desktop-v3.0.2) - no Python needed. It uses the Edge WebView2 that comes with Windows 10 and 11.
+Grab **NOC-Dashboard-3.0.3-win64.exe** from the [desktop 3.0.3 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/desktop-v3.0.3) - no Python needed. It uses the Edge WebView2 that comes with Windows 10 and 11.
 
 On the first start you choose:
 - **Connect to my NOC**: shows the web edition that already runs on your server or NAS, with the same servers, history and alerts.
@@ -72,7 +72,7 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 
 ## Download (Windows portable edition)
 
-Grab **NOC-Portable-1.0.3-win64.exe** from the [portable 1.0.3 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/portable-v1.0.3), put it in any folder (or on a USB stick) and run it - no Python, no install. It starts the web edition on this PC, opens it in your browser and shows a small control window with the address and the login.
+Grab **NOC-Portable-1.0.4-win64.exe** from the [portable 1.0.4 release](https://github.com/ronaldgoodchild/noc-dashboard/releases/tag/portable-v1.0.4), put it in any folder (or on a USB stick) and run it - no Python, no install. It starts the web edition on this PC, opens it in your browser and shows a small control window with the address and the login.
 
 - First start makes a random login and loads a few **test servers** (this PC, your router, public DNS servers, a website and one that is always down), so you see how it works right away. Remove them with **Remove Test Servers** and add your own.
 - Other devices on your network (your phone, a wall screen) can open it too; Windows Firewall asks once. Turn that off in the window if you only want this PC.
