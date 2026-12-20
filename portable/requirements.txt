@@ -1,4 +1,4 @@
 -r ../web/requirements.txt
-customtkinter>=5.2    # the control window
+customtkinter>=6.0.0    # the control window
 pystray>=0.19.5         # system tray icon
 pillow>=13.0.0        # tray icon picture (13.0.0+ fixes the Oct-Nov 2026 security advisories)
