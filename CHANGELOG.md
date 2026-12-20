@@ -6,6 +6,10 @@ Reconstructed from the original development history (March - June 2026).
 - README: a narrated **video tour** on YouTube (https://youtu.be/G7gqv_Z9LRM), with a picture that opens it.
 - New **one-command Linux install** (`linux/install.sh`): `curl -fsSL https://raw.githubusercontent.com/ronaldgoodchild/noc-dashboard/main/linux/install.sh | sudo bash` installs the web edition as a systemd service on Debian/Ubuntu or RHEL-family servers (user `noc`, code in `/opt/noc-dashboard`, data in `/var/lib/noc-dashboard`) and prints the first login. Options: `--port`, `--lan`, `--nginx DOMAIN` / `--apache DOMAIN` (with an offer to get HTTPS from certbot), `--update`, `--uninstall` (keeps the data unless `--purge`). Safe to run again. Example systemd, nginx and Apache files and a guide are in `linux/`; CI installs it for real on Ubuntu, Debian 12 and Rocky 9.
 
+## Portable 1.0.3 - 2026-12-20
+- Security update: built with **Pillow 13.0.0**, which fixes the Pillow advisories published in October and November 2026 (including the critical FlashPix decoder bug GHSA-5x8w-8jj5-q52h). The portable edition only uses Pillow to load its own tray icon, so it was not exposed in practice, but the EXE no longer contains the old library. `portable/requirements.txt` now asks for `pillow>=13.0.0`. Dependabot now also watches `portable/requirements.txt`.
+- No other changes: still web edition 5.19.0.
+
 ## Portable 1.0.2 - 2026-12-17
 - New **portable edition** (`portable/`): the web edition 5.19.0 in one Windows EXE with a small control window. It runs the NOC on this PC and opens it in the browser; other devices on the network can open it too. Data is kept in `NOC-Data` next to the EXE, so the folder can be copied to another PC or a USB stick.
 - First start: a random login (shown in the window) and sample **test servers** to try it out, removed in one click with **Remove Test Servers**.
