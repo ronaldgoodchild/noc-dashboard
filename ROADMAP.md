@@ -16,7 +16,7 @@ Comment on (or open) an issue first so we don't duplicate work.
 
 ## Features
 - [x] Alert channels: SMS, email, Discord, Slack, ntfy, Telegram, Pushover, custom webhook
-- [ ] Microsoft Teams alerts
+- [ ] Microsoft Teams alerts ([#59](https://github.com/ronaldgoodchild/noc-dashboard/issues/59), open for contributors)
 - [ ] SNMP checks (UPS, switches, printers)
 - [x] Web page checks (answer code, words on the page) and SSL certificate expiry
 - [x] Check-in monitoring for backups and other jobs
