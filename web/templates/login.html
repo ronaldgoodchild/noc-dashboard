@@ -4,14 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🔐 NOC Login — REGTeches</title>
+<link rel="icon" type="image/png" sizes="48x48" href="{{ url_for('static', filename='img/griffin-48.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='img/griffin-180.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 </head>
 <body>
 <div class="login-card">
     <div class="logo">
-        <span class="icon">📡</span>
+        <img class="logo-img" src="{{ url_for('static', filename='img/griffin-logo.png') }}" alt="REGTeches griffin logo" width="80" height="97">
         <h1>REGTECHES NOC</h1>
         <p>Network Operations Center</p>
+        {% if header_links %}<div class="brand-links">{% for link in header_links %}{% if not loop.first %}<span class="brand-link-sep">·</span>{% endif %}<a href="{{ link.url }}" target="_blank" rel="noopener">{{ link.label }}</a>{% endfor %}</div>{% endif %}
     </div>
     {% if error %}
     <div class="error">⚠️ {{ error }}</div>

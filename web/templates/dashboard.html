@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>📡 REGTeches NOC Dashboard</title>
+<link rel="icon" type="image/png" sizes="48x48" href="{{ url_for('static', filename='img/griffin-48.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='img/griffin-180.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/problems.css') }}">
 </head>
@@ -14,7 +16,7 @@
 
     <!-- Zone 1: Brand -->
     <div class="header-brand">
-        <div class="header-signal">📡</div>
+        <img class="header-logo" src="{{ url_for('static', filename='img/griffin-logo.png') }}" alt="REGTeches griffin logo" width="40" height="48">
         <div class="header-brand-text">
             <h1>REGTECHES NOC</h1>
             <div class="header-meta">
@@ -24,6 +26,7 @@
                 <span class="header-sep">·</span>
                 <span class="header-copy">© 2026 REGTeches</span>
             </div>
+            {% if header_links %}<div class="brand-links">{% for link in header_links %}{% if not loop.first %}<span class="brand-link-sep">·</span>{% endif %}<a href="{{ link.url }}" target="_blank" rel="noopener">{{ link.label }}</a>{% endfor %}</div>{% endif %}
         </div>
     </div>
 
