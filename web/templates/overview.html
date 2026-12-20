@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>📈 REGTeches NOC — Overview</title>
+<link rel="icon" type="image/png" sizes="48x48" href="{{ url_for('static', filename='img/griffin-48.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='img/griffin-180.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/problems.css') }}">
 <!-- Chart.js is loaded from a CDN (pinned version + integrity hash). Without internet the tiles still work. -->
@@ -14,9 +16,10 @@
 <body>
 <div class="ov-header">
     <div class="ov-brand">
-        <span class="sig">📡</span>
+        <img class="sig-logo" src="{{ url_for('static', filename='img/griffin-logo.png') }}" alt="REGTeches griffin logo" width="40" height="48">
         <div><h1>REGTECHES NOC — OVERVIEW</h1>
-        <div class="sub">v{{ app_version }} · Ronald Goodchild · © 2026 REGTeches</div></div>
+        <div class="sub">v{{ app_version }} · Ronald Goodchild · © 2026 REGTeches</div>
+        {% if header_links %}<div class="brand-links">{% for link in header_links %}{% if not loop.first %}<span class="brand-link-sep">·</span>{% endif %}<a href="{{ link.url }}" target="_blank" rel="noopener">{{ link.label }}</a>{% endfor %}</div>{% endif %}</div>
     </div>
     <div class="health-pill" id="healthPill"><span class="dot"></span><span id="healthPillText">Checking…</span></div>
     <div class="ov-actions">

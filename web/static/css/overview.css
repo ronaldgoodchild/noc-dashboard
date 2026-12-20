@@ -148,3 +148,13 @@ body.light .ov-header { background:#e2e8f0; }
 @media (max-width:360px){
     .up-blocks { gap:0; }
 }
+
+/* Griffin logo + site links (5.20.0) */
+.brand-links { font-size: 0.68rem; margin-top: 0.15rem; white-space: nowrap; }
+.brand-links a { color: #60a5fa; text-decoration: none; }
+.brand-links a:hover { text-decoration: underline; }
+.brand-link-sep { color: #64748b; margin: 0 0.3rem; }
+.ov-brand .sig-logo { width: 40px; height: 48px; object-fit: contain; flex-shrink: 0;
+    filter: drop-shadow(0 0 8px rgba(59,130,246,0.55)); }
+@media (max-width: 700px) { .ov-brand .sig-logo { width: 30px; height: 36px; } .ov-brand .brand-links { display: none; } }
+@media (max-width: 420px) { .ov-brand .sig-logo { width: 22px; height: 27px; } .ov-brand { gap: 0.4rem; } }

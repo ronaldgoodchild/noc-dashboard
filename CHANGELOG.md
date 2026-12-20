@@ -3,6 +3,7 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **5.20.0**: the REGTeches **griffin logo** replaces the 📡 emoji in the console, Overview and login headers, and is the browser-tab icon (`/favicon.ico` plus 48 px and 180 px icons in `web/static/img/`). Small **site links** under the NOC name (default: REGTeches.com · Software · Weather) tie the NOC to the other REGTeches sites. Change them with the `header_links` setting (a list of `{"label", "url"}`; only http/https links are shown; `[]` hides the row). The links are hidden on phones.
 - README: a narrated **video tour** on YouTube (https://youtu.be/G7gqv_Z9LRM), with a picture that opens it.
 - New **one-command Linux install** (`linux/install.sh`): `curl -fsSL https://raw.githubusercontent.com/ronaldgoodchild/noc-dashboard/main/linux/install.sh | sudo bash` installs the web edition as a systemd service on Debian/Ubuntu or RHEL-family servers (user `noc`, code in `/opt/noc-dashboard`, data in `/var/lib/noc-dashboard`) and prints the first login. Options: `--port`, `--lan`, `--nginx DOMAIN` / `--apache DOMAIN` (with an offer to get HTTPS from certbot), `--update`, `--uninstall` (keeps the data unless `--purge`). Safe to run again. Example systemd, nginx and Apache files and a guide are in `linux/`; CI installs it for real on Ubuntu, Debian 12 and Rocky 9.
 

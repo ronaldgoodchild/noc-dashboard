@@ -49,7 +49,7 @@ from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.19.0"
+APP_VERSION = "5.20.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -2561,6 +2561,38 @@ def login():
     return render_template("login.html", error=None)
 
 
+# Links shown under the NOC name in the page headers (setting "header_links"; [] hides them).
+DEFAULT_HEADER_LINKS = [
+    {"label": "REGTeches.com", "url": "https://www.regteches.com/"},
+    {"label": "Software", "url": "https://www.bayareatech.com/"},
+    {"label": "Weather", "url": "https://www.regteches.com/weather/"},
+]
+
+
+def header_links():
+    """The header links from the settings: a list of {label, url}; bad entries are skipped."""
+    links = _cfg.get("header_links", DEFAULT_HEADER_LINKS)
+    if not isinstance(links, list):
+        return []
+    good = []
+    for link in links:
+        if isinstance(link, dict):
+            label, url = str(link.get("label", "")).strip(), str(link.get("url", "")).strip()
+            if label and url.lower().startswith(("https://", "http://")):
+                good.append({"label": label, "url": url})
+    return good
+
+
+@app.context_processor
+def _brand_context():
+    return {"header_links": header_links()}
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return app.send_static_file("img/favicon.ico")
+
+
 @app.route("/logout")
 def logout():
     session.clear()
@@ -3838,6 +3870,7 @@ def api_settings():
     cfg.setdefault("scan_interval", SCAN_INTERVAL)
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
     cfg.setdefault("rdp_button",    "file")
+    cfg.setdefault("header_links",  DEFAULT_HEADER_LINKS)
     cfg.setdefault("disk_alert_pct", 90)
     cfg.setdefault("load_alert_pct", 90)
     cfg.setdefault("load_alert_minutes", 10)

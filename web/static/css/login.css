@@ -49,3 +49,12 @@ body {
 .btn-login:hover { transform: translateY(-1px); box-shadow: 0 4px 15px rgba(59,130,246,0.4); }
 .error { background: rgba(239,68,68,0.15); border: 1px solid #ef4444; color: #f87171; padding: 0.75rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.85rem; text-align: center; }
 .footer { text-align: center; margin-top: 1.5rem; font-size: 0.75rem; color: #475569; }
+
+/* Griffin logo + site links (5.20.0) */
+.brand-links { font-size: 0.68rem; margin-top: 0.15rem; white-space: nowrap; }
+.brand-links a { color: #60a5fa; text-decoration: none; }
+.brand-links a:hover { text-decoration: underline; }
+.brand-link-sep { color: #64748b; margin: 0 0.3rem; }
+.logo .logo-img { width: 80px; height: 97px; object-fit: contain; display: block; margin: 0 auto 0.6rem;
+    filter: drop-shadow(0 0 12px rgba(59,130,246,0.55)); }
+.logo .brand-links { margin-top: 0.7rem; font-size: 0.78rem; }
