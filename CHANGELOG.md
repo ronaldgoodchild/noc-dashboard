@@ -8,6 +8,11 @@ Reconstructed from the original development history (March - June 2026).
 - README: a narrated **video tour** on YouTube (https://youtu.be/G7gqv_Z9LRM), with a picture that opens it.
 - New **one-command Linux install** (`linux/install.sh`): `curl -fsSL https://raw.githubusercontent.com/ronaldgoodchild/noc-dashboard/main/linux/install.sh | sudo bash` installs the web edition as a systemd service on Debian/Ubuntu or RHEL-family servers (user `noc`, code in `/opt/noc-dashboard`, data in `/var/lib/noc-dashboard`) and prints the first login. Options: `--port`, `--lan`, `--nginx DOMAIN` / `--apache DOMAIN` (with an offer to get HTTPS from certbot), `--update`, `--uninstall` (keeps the data unless `--purge`). Safe to run again. Example systemd, nginx and Apache files and a guide are in `linux/`; CI installs it for real on Ubuntu, Debian 12 and Rocky 9.
 
+## Desktop 3.0.4 and Portable 1.0.5 - 2026-12-20
+- Both now contain web edition **5.21.0**: a new username or password saved in App Settings works straight away (no restart), the new password is stored only as a hash, changing it needs the current password, and App Settings no longer sends the password to the browser.
+- Portable: after you change the password, **Show login** says to use the password you set instead of showing the old one.
+- No other changes.
+
 ## Desktop 3.0.3 and Portable 1.0.4 - 2026-12-20
 - Both now contain web edition **5.20.0**: the REGTeches griffin logo in the headers and as the tab icon, and the site links under the NOC name (`header_links` setting).
 - No other changes.
