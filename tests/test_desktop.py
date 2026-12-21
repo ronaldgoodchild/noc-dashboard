@@ -138,6 +138,55 @@ class TestBridge(unittest.TestCase):
         self.assertTrue(self.bridge._choosing)
 
 
+class TestTools(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.tool = os.path.join(self.tmp.name, "My Tool.py")
+        open(self.tool, "w").close()
+        for name, value in (("PROGRAM_DIR", self.tmp.name), ("CONFIG_FILE", os.path.join(self.tmp.name, "desktop.json"))):
+            patch = mock.patch.object(desk, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.config = {"mode": "local"}
+        self.bridge = desk.Bridge(self.config, desk.LocalNoc(self.tmp.name))
+        self.bridge._window, self.bridge._base = FakeWindow("http://127.0.0.1:1/console"), "http://127.0.0.1:1"
+
+    def test_list_next_to_the_program_is_taken_over_once(self):
+        with open(os.path.join(self.tmp.name, "noc_tools.json"), "w", encoding="utf-8") as f:
+            json.dump([{"name": "Tool", "path": self.tool}, {"name": "gone", "path": "C:\\none\\x.exe"},
+                       {"name": "bad", "path": "relative.exe"}, {"name": "bad", "path": self.tool + ".txt"}, 5], f)
+        tools = self.bridge.tools()["tools"]
+        self.assertEqual(tools, [{"name": "Tool", "found": True}, {"name": "gone", "found": False}])
+        self.assertTrue(self.bridge.remove_tool("Tool")["ok"])
+        self.assertEqual([t["name"] for t in self.bridge.tools()["tools"]], ["gone"])
+        self.assertFalse(self.bridge.run_tool("gone")["ok"])
+
+    def test_page_can_start_only_what_is_in_the_list(self):
+        self.config["tools"] = [{"name": "Tool", "path": self.tool}]
+        with mock.patch.object(desk.subprocess, "Popen") as popen, mock.patch.object(desk.shutil, "which", return_value="py.exe"):
+            for bad in (self.tool, "calc.exe", "", None):
+                self.assertFalse(self.bridge.run_tool(bad)["ok"])
+            popen.assert_not_called()
+            self.assertTrue(self.bridge.run_tool("Tool")["ok"])
+            self.assertEqual(popen.call_args.args[0], ["py.exe", self.tool])
+            self.bridge._window.url = "http://evil.test/"
+            self.assertFalse(self.bridge.run_tool("Tool")["ok"])
+
+    def test_share_path_is_copied(self):
+        with mock.patch.object(desk.subprocess, "run") as run:
+            self.assertEqual(self.bridge.copy_share("192.168.1.5:445", "media")["path"], "\\\\192.168.1.5\\media")
+            self.assertEqual(run.call_args.kwargs["input"].decode("utf-16"), "\\\\192.168.1.5\\media")
+            self.assertFalse(self.bridge.copy_share("nas", "a|b")["ok"])
+
+    def test_data_folder_only_when_it_is_here(self):
+        with mock.patch.object(desk.os, "startfile", create=True) as start:
+            self.assertTrue(self.bridge.open_data()["ok"])
+            self.config["mode"] = "remote"
+            self.assertFalse(self.bridge.open_data()["ok"])
+            start.assert_called_once_with(self.tmp.name)
+
+
 class TestPageScript(unittest.TestCase):
     def test_script_only_calls_functions_that_exist(self):
         import re
@@ -147,6 +196,12 @@ class TestPageScript(unittest.TestCase):
         self.assertGreater(len(names), 6)
         for name in names | {"open_share", "map_drive"}:
             self.assertTrue(callable(getattr(desk.Bridge, name, None)), name)
+
+    def test_script_waits_until_the_page_is_read(self):
+        with open(os.path.join(ROOT, "desktop", "desktop.js"), encoding="utf-8") as f:
+            before_start = f.read().split("function start()")[0]
+        self.assertIn("DOMContentLoaded", before_start)
+        self.assertNotIn("document.body", before_start)
 
     def test_script_matches_the_web_pages(self):
         """The script hangs on to these parts of the web edition."""

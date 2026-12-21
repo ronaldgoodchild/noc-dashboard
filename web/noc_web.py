@@ -48,11 +48,12 @@ from markupsafe import Markup
 
 import noc_checks
 import noc_users
+import noc_windows
 from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.21.0"
+APP_VERSION = "5.22.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -2376,7 +2377,7 @@ def _build_stats_from_info(info):
         stats.append({"val": _fmt(info.get("videos", 0)), "lbl": "VIDEOS"})
         stats.append({"val": _fmt_bytes(info.get("usage_bytes", 0)), "lbl": "STORAGE"})
 
-    elif t == "noc-agent":
+    elif t in ("noc-agent", "windows"):
         if "cpu_pct" in info:
             stats.append({"val": f"{info['cpu_pct']}%", "lbl": "CPU"})
         if "ram_pct" in info:
@@ -2451,6 +2452,20 @@ def _fetch_node_stats(node):
             service_info[ip] = info
 
 
+def _fetch_windows(node):
+    """CPU, memory and disks of a Windows PC without an agent (only when the NOC runs on Windows)."""
+    ip = node["ip"]
+    info = noc_windows.ask(ip)
+    if "error" in info:
+        noc_windows.note_failure(ip)
+        if service_info.pop(ip, None):       # old numbers must not look like new ones
+            service_stats.pop(ip, None)
+        return info
+    service_stats[ip] = _build_stats_from_info(info)
+    service_info[ip] = info
+    return info
+
+
 def fetch_all_service_stats():
     """Refresh inline stats for all nodes that support it, in parallel."""
     AGENT_TAGS = {"plex","sonarr","radarr","lidarr","sabnzbd","immich","glances","noc-agent"}
@@ -2460,9 +2475,13 @@ def fetch_all_service_stats():
         has_api = bool(node.get("api_key")) or any(
             t in tags for t in ("synology", "nas", "zima", "glances", "noc-agent")
         )
+        work = _fetch_node_stats
         if not has_api:
-            continue
-        t = threading.Thread(target=_fetch_node_stats, args=(node,), daemon=True)
+            if not (noc_windows.is_candidate(node) and node_statuses.get(node["ip"], {}).get("online")
+                    and noc_windows.is_due(node["ip"])):
+                continue
+            work = _fetch_windows
+        t = threading.Thread(target=work, args=(node,), daemon=True)
         t.start()
         threads.append(t)
     for t in threads:
@@ -3099,6 +3118,7 @@ def api_status():
             "glances_info": glances_info,
             "share_usage": share_usage_cache.get(ip.split(":")[0]),
             "show_sysmon": node.get("show_sysmon", False),
+            "has_info": (service_info.get(ip) or {}).get("type") == "windows",
             "notes":       node.get("notes", ""),
             "card_color":  node.get("card_color", ""),
             "favorite":    node.get("favorite", False),
@@ -3220,6 +3240,12 @@ def api_system_info():
                 return jsonify(info)
             return jsonify(info)  # return error details too
 
+    windows = None
+    if noc_windows.is_candidate(node) and not node.get("api_key"):
+        windows = _fetch_windows(node)
+        if "error" not in windows:
+            return jsonify(windows)
+
     # Auto-detect Synology
     info = get_synology_info(node)
     if info and "error" not in info:
@@ -3230,7 +3256,7 @@ def api_system_info():
     if info and "error" not in info:
         return jsonify(info)
 
-    return jsonify({"error": "Could not get system info", "details": info})
+    return jsonify({"error": "Could not get system info", "details": windows or info})
 
 
 @app.route("/api/sms-config", methods=["GET", "POST"])

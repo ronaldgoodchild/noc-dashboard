@@ -3,6 +3,8 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Desktop **3.1.0** gets back what only edition 2.5 could do: **My programs** (start your own tools from the 🖥️ Desktop menu; a `noc_tools.json` next to the EXE fills the list the first time), copy the path of a share, and open the folder with the event log.
+- **CPU, memory and disks of Windows PCs without an agent**, as in desktop 2.5: when the NOC runs on Windows it asks servers that have an SMB or RDP connection every 5 minutes, with the Windows account that runs the NOC. The numbers feed the cards, reports, history and disk alerts. A device that refuses is left alone for an hour.
 - **Logins for more people** (Setup → 👥 People): every person has their own username, password and role. An *administrator* can do everything; a *viewer* sees the servers, history and reports but cannot change or run anything and is never sent server logins, API keys or check-in tokens. The login you already have stays, as the *owner*, and cannot be deleted by others.
 - **Two-step sign-in (2FA)** (Setup → 👤 My Login): works with any authenticator app; the QR picture is made by the NOC itself. Ten one-time backup codes. An administrator can reset it for somebody else; for the owner: `python web/noc_web.py --reset-2fa USERNAME`.
 - **Lock after wrong passwords:** 5 wrong tries lock that name for that address for 15 minutes; wrong 2FA codes lock the person. Behind a proxy that is not on the same machine, put its address in the new `trusted_proxies` setting (a list of addresses or networks; default `127.0.0.1` and `::1`), otherwise all visitors count as one address.
