@@ -3,6 +3,10 @@
 (() => {
     if (window.__nocDesktop) return;
     window.__nocDesktop = true;
+    // After a quick change of page this can arrive before the new page has been read
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+    function start() {
     const native = () => window.pywebview.api;
     const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML.replace(/"/g, '&quot;'); };
 
@@ -60,26 +64,40 @@
             <div class="dk-row"><b>🔊 Alarm sound when a server goes down</b><button id="dkTest">Test</button><input type="checkbox" id="dkSound" style="width:18px;height:18px" aria-label="Alarm sound" ${info.sound ? 'checked' : ''}></div>
             <div class="dk-row"><b>⛶ Full screen (F11)</b><button id="dkFull">Switch</button></div>
             <div class="dk-row"><b>🔄 Where the servers are watched from</b><button id="dkChange">Change...</button></div>
+            ${here ? '<div class="dk-row"><b>📜 Event log, server list and backups</b><button id="dkData">Open folder</button></div>' : ''}
+            <div class="dk-row"><b>🚀 My programs</b><button id="dkAddTool">➕ Add...</button></div>
+            <div id="dkTools"></div>
             <div class="dk-foot"><button data-close>Close</button></div>`);
+        if (here) box.querySelector('#dkData').onclick = () => ask('open_data');
+        const list = box.querySelector('#dkTools');
+        async function showTools() {
+            const reply = await ask('tools');
+            if (!reply.ok) return;
+            list.innerHTML = reply.tools.map((t, i) => `<div class="dk-row"><b>${esc(t.name)}${t.found ? '' : ' <span class="dk-note">(not found)</span>'}</b>
+                <button class="dk-main" data-run="${i}" ${t.found ? '' : 'disabled'}>Start</button>
+                <button data-drop="${i}" title="Remove from this list" aria-label="Remove ${esc(t.name)} from this list">✕</button></div>`).join('')
+                || '<p class="dk-note">Add the programs you use with your servers, and start them from here.</p>';
+            list.querySelectorAll('[data-run]').forEach(b => { b.onclick = () => ask('run_tool', reply.tools[b.dataset.run].name); });
+            list.querySelectorAll('[data-drop]').forEach(b => { b.onclick = async () => { await ask('remove_tool', reply.tools[b.dataset.drop].name); showTools(); }; });
+        }
+        showTools();
+        box.querySelector('#dkAddTool').onclick = async () => { await ask('add_tool'); showTools(); };
         box.querySelector('#dkTest').onclick = () => ask('alarm', true);
         box.querySelector('#dkSound').onchange = e => ask('set_sound', e.target.checked);
         box.querySelector('#dkFull').onclick = () => { box.remove(); ask('full_screen'); };
         box.querySelector('#dkChange').onclick = () => ask('change_noc');
     }
+    // The button does not wait for an answer: one can get lost when the page changes right after the start
+    const logout = document.querySelector('a[href="/logout"]');
+    const button = document.createElement('button');
+    button.textContent = '🖥️ Desktop';
+    button.title = 'Settings of this program';
+    button.id = 'dkMenu';
+    button.className = logout ? 'btn btn-outline' : 'dk-corner';
+    button.onclick = desktopMenu;
+    if (logout) logout.before(button); else document.body.appendChild(button);
     ask('info').then(info => {
-        const logout = document.querySelector('a[href="/logout"]');
-        const button = document.createElement('button');
-        button.textContent = '🖥️ Desktop';
-        button.title = 'Settings of this program';
-        button.id = 'dkMenu';
-        button.className = logout ? 'btn btn-outline' : 'dk-corner';
-        button.onclick = desktopMenu;
-        if (logout) {
-            logout.before(button);
-            if (info.mode === 'local') logout.style.display = 'none';   // the window signs itself in
-        } else {
-            document.body.appendChild(button);
-        }
+        if (logout && info.mode === 'local') logout.style.display = 'none';   // the window signs itself in
     });
     document.addEventListener('keydown', e => {
         if (e.key === 'F11') { e.preventDefault(); ask('full_screen'); }
@@ -108,6 +126,7 @@
         const box = dialog('📁 Shares on ' + server.name, `
             ${named.map((s, i) => `<div class="dk-row"><b>${esc(s.icon || '📁')} ${esc(s.name)}</b>
                 <button class="dk-main" data-open="${i}">Open</button><button data-map="${i}" title="Give it a drive letter">💾 Map drive</button>
+                <button data-copy="${i}" title="Copy the path of this share">📋</button>
                 <button data-del="${i}" title="Remove from this list" aria-label="Remove ${esc(s.name)} from this list">✕</button></div>`).join('')}
             <div class="dk-row"><input type="text" id="dkName" placeholder="Name of a share, e.g. media" aria-label="Name of a share" spellcheck="false">
                 <button class="dk-main" id="dkOpen">Open</button><button id="dkMap">💾 Map drive</button><button id="dkAdd" title="Keep it in this list">➕ Keep</button></div>
@@ -125,6 +144,12 @@
         }
         box.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => go('open_share', named[b.dataset.open].name); });
         box.querySelectorAll('[data-map]').forEach(b => { b.onclick = () => go('map_drive', named[b.dataset.map].name); });
+        box.querySelectorAll('[data-copy]').forEach(b => {
+            b.onclick = async () => {
+                const reply = await native().copy_share(server.ip, named[b.dataset.copy].name);
+                say(reply.ok ? '✅ Copied: ' + reply.path : '⚠️ ' + reply.error);
+            };
+        });
         box.querySelectorAll('[data-del]').forEach(b => {
             b.onclick = () => changeShares(server, list => {
                 const at = list.findIndex(s => s.name === named[b.dataset.del].name);
@@ -220,4 +245,5 @@
     const look = () => { waiting = false; dressCards(); checkAlarm(); };
     new MutationObserver(() => { if (!waiting) { waiting = true; setTimeout(look, 50); } }).observe(document.body, { childList: true, subtree: true });
     look();
+    }
 })();

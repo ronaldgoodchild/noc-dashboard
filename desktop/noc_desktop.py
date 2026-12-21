@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -25,7 +26,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-APP_VERSION = "3.0.4"
+APP_VERSION = "3.1.0"
 APP_NAME = "REGTeches NOC Dashboard"
 LOCAL_PORT = 47082          # fixed, so the page keeps its saved theme and "Got it" list
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -239,6 +240,35 @@ def already_running(wait=0):
         user.ShowWindow(ctypes.c_void_p(window), 9)
         user.SetForegroundWindow(ctypes.c_void_p(window))
     return True
+
+
+# ─── Other programs, started from the Desktop menu ───────────────────────────
+
+TOOL_TYPES = (".exe", ".lnk", ".bat", ".cmd", ".py", ".pyw")
+
+
+def clean_tools(found):
+    """Usable entries of a tool list: [{"name", "path"}]."""
+    return [{"name": str(t.get("name") or os.path.splitext(os.path.basename(t["path"]))[0])[:60], "path": t["path"]}
+            for t in (found if isinstance(found, list) else [])
+            if isinstance(t, dict) and isinstance(t.get("path"), str) and os.path.isabs(t["path"])
+            and t["path"].lower().endswith(TOOL_TYPES)]
+
+
+def start_tool(path):
+    if not os.path.isfile(path):
+        raise ValueError(f"Cannot find {path}")
+    if path.lower().endswith((".py", ".pyw")):
+        # .exe: a py.bat earlier on the PATH would get the file name wrong
+        python = next((p for p in map(shutil.which, ("py.exe", "python.exe")) if p), None)
+        if not python:
+            raise ValueError("Python is not installed on this PC.")
+        # Not the settings of the Python inside this program: the tool runs with its own
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEI", "PYTHON", "TCL_", "TK_"))}
+        subprocess.Popen([python, path], cwd=os.path.dirname(path), env=env,
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
+    else:
+        os.startfile(path, cwd=os.path.dirname(path))
 
 
 # ─── The web edition inside this program ─────────────────────────────────────
@@ -464,6 +494,53 @@ class Bridge:
             subprocess.Popen(["cmd", "/k", command], creationflags=subprocess.CREATE_NEW_CONSOLE)
         else:
             os.startfile(f"{kind.lower()}://{shown}{'' if port == DEFAULT_PORTS[kind] else f':{port}'}")
+
+    # ── Other programs. The page names an entry of the list, never a file ──
+    def _tools(self):
+        if "tools" not in self._config:      # first time: a list that was put next to the program
+            self._config["tools"] = clean_tools(read_json(os.path.join(PROGRAM_DIR, "noc_tools.json"), []))
+            if self._config["tools"]:
+                self._save()
+        return clean_tools(self._config["tools"])
+
+    @answer()
+    def tools(self):
+        return {"tools": [{"name": t["name"], "found": os.path.isfile(t["path"])} for t in self._tools()]}
+
+    @answer()
+    def run_tool(self, name):
+        tool = next((t for t in self._tools() if t["name"] == name), None)
+        if not tool:
+            raise ValueError("That program is not in the list any more.")
+        start_tool(tool["path"])
+
+    @answer()
+    def add_tool(self):
+        import webview
+        found = self._window.create_file_dialog(webview.FileDialog.OPEN,
+                                                file_types=("Programs (*.exe;*.lnk;*.bat;*.cmd;*.py;*.pyw)",))
+        fresh = clean_tools([{"path": found[0]}] if found else [])
+        if fresh:
+            self._config["tools"] = [t for t in self._tools() if t["name"] != fresh[0]["name"]] + fresh
+            self._save()
+
+    @answer()
+    def remove_tool(self, name):
+        self._config["tools"] = [t for t in self._tools() if t["name"] != name]
+        self._save()
+
+    @answer()
+    def open_data(self):
+        """The folder with the server list, the event log and the backups."""
+        if self._config.get("mode") != "local":
+            raise ValueError("The data is on the NOC this window is connected to.")
+        os.startfile(self._local.data_dir)
+
+    @answer()
+    def copy_share(self, host, share):
+        path = unc_path(host, share)
+        subprocess.run(["clip"], input=path.encode("utf-16"), check=True, timeout=5)
+        return {"path": path}
 
     @answer()
     def rustdesk(self, target):

@@ -451,7 +451,7 @@ function renderMiniCard(n) {
         : '';
     const wolBtn = n.mac
         ? `<button class="btn btn-sm btn-outline" onclick="wakeOnLan('${escHtml(n.mac)}')">⚡ WOL</button>` : '';
-    const sysMon = n.show_sysmon
+    const sysMon = n.show_sysmon || n.has_info
         ? `<button class="btn btn-sm btn-outline" onclick="showSystemInfo('${escHtml(n.ip)}')" title="CPU · RAM · Disks · Processes">📊 Info</button>` : '';
 
     // SSH / RDP one-click
@@ -1040,6 +1040,9 @@ async function showSystemInfo(ip) {
             const statusColor = d.status === 'normal' ? 'var(--green)' : 'var(--yellow)';
             html += `<div style="font-size:0.8rem;padding:0.2rem 0;">${escHtml(d.name)} — ${escHtml(d.model)} (${d.size_gb}GB) — <span style="color:${statusColor}">${d.status}</span> ${d.temp !== 'N/A' ? '🌡️'+d.temp+'°C' : ''}</div>`;
         });
+    }
+    if (data.type === 'windows') {
+        html += `<div style="font-size:0.8rem;color:var(--text-dim);">${escHtml(data.hostname)} · ${escHtml(data.os)} · up ${escHtml(data.uptime_str)}</div>`;
     }
     // Plex
     if (data.type === 'plex') {
