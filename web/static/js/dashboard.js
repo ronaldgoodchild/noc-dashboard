@@ -2322,8 +2322,9 @@ async function showAppSettings() {
         <div class="form-row"><label>Dashboard Name</label>
             <input id="s_title" value="${escAttr(s.title||'REGTeches NOC Web Dashboard')}"></div>
 
+        ${s.is_owner ? '' : '<div style="display:none">'}
         <hr style="border-color:var(--card-border);margin:0.6rem 0;">
-        <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Login Credentials</div>
+        <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Owner's Login (your own)</div>
         <div class="form-row"><label>Username</label>
             <input id="s_auth_user" value="${escAttr(s.auth_user||'admin')}"></div>
         <div class="form-row"><label>New password <span style="color:var(--text-dim);font-weight:400;">(leave empty to keep the current one; 8+ characters)</span></label>
@@ -2332,6 +2333,7 @@ async function showAppSettings() {
             <input id="s_new_pass2" type="password" autocomplete="new-password"></div>
         <div class="form-row"><label>Current password <span style="color:var(--text-dim);font-weight:400;">(needed to change the username or password)</span></label>
             <input id="s_current_pass" type="password" autocomplete="current-password"></div>
+        ${s.is_owner ? '' : '</div>'}
 
         <hr style="border-color:var(--card-border);margin:0.6rem 0;">
         <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Network</div>
@@ -2373,9 +2375,9 @@ async function showAppSettings() {
         <hr style="border-color:var(--card-border);margin:0.6rem 0;">
         <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Flask Secret Key</div>
         <div class="form-row">
-            <input id="s_secret_key" value="${escAttr(s.secret_key||'')}">
+            <input id="s_secret_key" autocomplete="off" placeholder="Leave empty to keep the current key">
             <span style="font-size:0.7rem;color:var(--text-dim);margin-top:0.2rem;">
-                Used to sign session cookies. Change this to a long random string.</span></div>`;
+                Used to sign session cookies, so it is never shown. A new one (a long random string) signs everybody out.</span></div>`;
     openModal('🛠️ App Settings', html, [
         { text: '💾 Save Settings', class: 'btn-success', onclick: saveAppSettings },
     ]);
@@ -2435,7 +2437,7 @@ function showAbout() {
         '📦  JSON config import / export',
         '🏷️  Tags, groups, search & filter',
         '⭐  Favorites / starred servers',
-        '🔐  Web login with session auth',
+        '🔐  Logins for more people, two-step sign-in and a lock after wrong passwords',
     ];
     const html = `
         <div style="text-align:center;padding:0.5rem 0 1rem;">

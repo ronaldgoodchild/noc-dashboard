@@ -13,7 +13,8 @@ import csv
 import io
 import sys
 import json
-from werkzeug.security import check_password_hash, generate_password_hash
+import hmac
+from werkzeug.security import generate_password_hash
 import time
 import uuid
 import socket
@@ -42,10 +43,11 @@ from email.mime.text import MIMEText
 from functools import wraps
 
 from flask import (Flask, render_template, request, jsonify, session,
-                   redirect, url_for, flash, abort)
+                   redirect, url_for, flash, abort, g)
 from markupsafe import Markup
 
 import noc_checks
+import noc_users
 from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
@@ -63,6 +65,7 @@ SPEEDTEST_FILE  = os.path.join(DATA_DIR, "noc_speedtest.json")
 HISTORY_FILE    = os.path.join(DATA_DIR, "noc_history.db")
 CALENDAR_FILE   = os.path.join(DATA_DIR, "noc_calendar.json")
 CAMERAS_FILE    = os.path.join(DATA_DIR, "noc_cameras.json")
+USERS_FILE      = os.path.join(DATA_DIR, "noc_users.json")
 MAINT_FILE      = os.path.join(DATA_DIR, "noc_maintenance.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
 STATUS_FILE = os.path.join(DATA_DIR, "noc_status.json")
@@ -100,6 +103,8 @@ def _parse_bind_args(argv=None):
                         help="address to bind (default: 0.0.0.0; use 127.0.0.1 for local access)")
     parser.add_argument("--port", type=_port_number,
                         help="listening port (overrides NOC_PORT, then settings, then 8082)")
+    parser.add_argument("--reset-2fa", metavar="USERNAME",
+                        help="turn off two-step sign-in for this login and exit (lost phone and backup codes)")
     args = parser.parse_args(argv)
     if not args.host.strip():
         parser.error("--host must not be empty")
@@ -202,6 +207,7 @@ app = Flask(
 )
 app.secret_key = SECRET_KEY
 app.config['PERMANENT_SESSION_LIFETIME'] = 86400  # 24 hours
+app.config['SESSION_COOKIE_SAMESITE'] = "Lax"     # other sites cannot use somebody's sign-in
 
 # ─── Global State ────────────────────────────────────────────────────────────
 nodes = []
@@ -426,6 +432,7 @@ def _data_files():
         (CALENDAR_FILE, _is_object),
         (SPEEDTEST_FILE, _is_object),
         (MAINT_FILE, _is_object),
+        (USERS_FILE, noc_users.valid_file),
     )}
 
 
@@ -2534,11 +2541,54 @@ def send_wol(mac_address):
 
 # ─── Auth Decorator ──────────────────────────────────────────────────────────
 
+users = noc_users.Users(lambda: USERS_FILE, lambda: _cfg)
+login_guard = noc_users.LoginGuard()
+_new_2fa = {}               # login id -> (secret, unix time): 2FA that waits for its first code
+PENDING_SECONDS = 5 * 60    # time to type the 2FA code after the password
+
+# What a viewer may open. Everything not in these lists is for administrators, new pages too.
+VIEWER_GET = {"home", "dashboard", "overview", "api_overview", "api_history", "api_calendar", "api_status",
+              "master_report", "server_report", "export_servers", "export_outages", "api_account"}
+VIEWER_POST = {"api_refresh", "api_my_password", "api_2fa_start", "api_2fa_enable", "api_2fa_disable"}
+
+
+def _visitor():
+    """Address of the visitor, also behind a proxy named in the "trusted_proxies" setting."""
+    return noc_users.client_ip(request.remote_addr, request.headers.get("X-Forwarded-For"),
+                               _cfg.get("trusted_proxies", ["127.0.0.1", "::1"]))
+
+
+def session_for(user):
+    """What the session of a signed-in person holds."""
+    return {"logged_in": True, "uid": user["id"], "username": user["name"],
+            "stamp": users.stamp(user, app.secret_key)}
+
+
+def sign_in(user):
+    """Start (or renew) the session of this person."""
+    session.clear()
+    session.update(session_for(user))
+    session.permanent = True
+
+
+def _signed_in_user():
+    """The person this session belongs to. None after a new password, changed 2FA or a deleted login."""
+    user = users.get(session.get("uid")) if session.get("logged_in") else None
+    if user and hmac.compare_digest(users.stamp(user, app.secret_key), str(session.get("stamp"))):
+        return user
+    return None
+
+
 def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
-        if not session.get("logged_in"):
+        user = _signed_in_user()
+        if not user:
             return redirect(url_for("login"))
+        g.user = user
+        allowed = VIEWER_GET if request.method in ("GET", "HEAD", "OPTIONS") else VIEWER_POST
+        if user["role"] != "admin" and f.__name__ not in allowed:
+            return jsonify({"error": "Your login can look, but not change or run anything"}), 403
         return f(*args, **kwargs)
     return decorated
 
@@ -2546,43 +2596,233 @@ def login_required(f):
 # ─── Routes ──────────────────────────────────────────────────────────────────
 
 def check_login(username, password):
-    """True when the username and password match the CURRENT settings (no restart needed).
+    """The person with this username and password, or None. Uses the current settings: no restart needed.
 
     A password changed in Settings is kept only as a hash ("auth_pass_hash"); a first-run
     password that was never changed is still the plain "auth_pass" the launcher shows.
     """
-    import hmac
-    user = str(_cfg.get("auth_user") or AUTH_USER)
-    if not hmac.compare_digest(str(username).encode(), user.encode()):
-        return False
-    stored_hash = _cfg.get("auth_pass_hash")
-    if stored_hash:
-        try:
-            return check_password_hash(stored_hash, str(password))
-        except (ValueError, TypeError):
-            return False
-    plain = str(_cfg.get("auth_pass", AUTH_PASS) or "")
-    return bool(plain) and hmac.compare_digest(str(password).encode(), plain.encode())
+    user = users.by_name(username)
+    return user if users.password_ok(user, password) else None
 
 
-MIN_PASSWORD_LEN = 8
+MIN_PASSWORD_LEN = noc_users.MIN_PASSWORD_LEN
+
+
+def _guard_keys(name):
+    """A name is locked only for the address that keeps getting it wrong, so a stranger
+    cannot lock everybody out by typing their names."""
+    ip = _visitor()
+    return ((("name", str(name).strip().lower()[:80], ip), noc_users.MAX_FAILS),
+            (("ip", ip), noc_users.IP_MAX_FAILS))
+
+
+def _code_key(uid):
+    """Wrong 2FA codes count for the person, from everywhere: whoever gets here knows the password."""
+    return ((("code", uid), noc_users.MAX_FAILS),)
+
+
+def _locked_text(seconds):
+    minutes = max(1, int(-(-seconds // 60)))
+    return f"Too many wrong tries. Try again in {minutes} minute{'s' if minutes != 1 else ''}."
+
+
+def _failed(keys, what):
+    if login_guard.fail(*keys):
+        log_event(f"🔒 Sign-in locked for {noc_users.LOCK_SECONDS // 60} minutes: {what} from {_visitor()}", "WARN")
+    else:
+        log_event(f"Failed login attempt from {_visitor()} ({what})", "WARN")
+
+
+def _confirm_password(user, password):
+    """Ask for the password again before a change to a login. Returns the error answer, or None."""
+    keys = _guard_keys(user["name"])
+    wait = login_guard.wait(*keys)
+    if wait:
+        return jsonify({"error": _locked_text(wait)}), 429
+    if not users.password_ok(user, password):
+        _failed(keys, "wrong current password")
+        return jsonify({"error": "The current password is not right"}), 403
+    return None
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    if request.method == "POST":
-        username = request.form.get("username", "")
-        password = request.form.get("password", "")
-        if check_login(username, password):
-            session["logged_in"] = True
-            session["username"] = username
-            session.permanent = True
-            log_event(f"User '{username}' logged in from {request.remote_addr}", "INFO")
-            return redirect(url_for("home"))
-        else:
-            log_event(f"Failed login attempt from {request.remote_addr}", "WARN")
-            return render_template("login.html", error="Invalid credentials")
-    return render_template("login.html", error=None)
+    if request.method == "GET":
+        return render_template("login.html", error=None)
+    keys = _guard_keys(request.form.get("username", ""))
+    wait = login_guard.wait(*keys)
+    if wait:            # not even the right password gets in now
+        return render_template("login.html", error=_locked_text(wait)), 429
+    user = check_login(request.form.get("username", ""), request.form.get("password", ""))
+    if not user:
+        _failed(keys, "wrong username or password")
+        return render_template("login.html", error="Invalid credentials")
+    login_guard.clear(keys[0])
+    if user.get("totp"):
+        session.clear()
+        session["pending"] = {"uid": user["id"], "stamp": users.stamp(user, app.secret_key), "at": time.time()}
+        return redirect(url_for("login_code"))
+    sign_in(user)
+    log_event(f"User '{user['name']}' logged in from {_visitor()}", "INFO")
+    return redirect(url_for("home"))
+
+
+@app.route("/login/code", methods=["GET", "POST"])
+def login_code():
+    """Second step: the code from the authenticator app, or a backup code."""
+    pending = session.get("pending") or {}
+    user = users.get(pending.get("uid"))
+    if (not user or not user.get("totp") or time.time() - pending["at"] > PENDING_SECONDS
+            or not hmac.compare_digest(users.stamp(user, app.secret_key), pending["stamp"])):
+        session.clear()
+        return redirect(url_for("login"))
+    if request.method == "GET":
+        return render_template("login.html", error=None, code_step=True)
+    keys = _code_key(user["id"])
+    wait = login_guard.wait(*keys)
+    if wait:
+        return render_template("login.html", error=_locked_text(wait), code_step=True), 429
+    how = users.code_ok(user, request.form.get("code", ""))
+    if not how:
+        _failed(keys, f"wrong 2FA code for '{user['name']}'")
+        return render_template("login.html", error="That code is not right", code_step=True)
+    login_guard.clear(*keys)
+    sign_in(user)
+    log_event(f"User '{user['name']}' logged in from {_visitor()}" + (" with a backup code" if how == "backup" else ""),
+              "WARN" if how == "backup" else "INFO")
+    return redirect(url_for("home"))
+
+
+# ─── My login and other people's logins ──────────────────────────────────────
+
+def _person(user):
+    """What the browser may know about a login: never a password, hash or 2FA key."""
+    return {"id": user["id"], "name": user["name"], "role": user["role"], "twofa": bool(user.get("totp")),
+            "backup_left": len(user.get("backup") or []), "is_owner": user["id"] == noc_users.OWNER_ID,
+            "is_me": user["id"] == g.user["id"]}
+
+
+def _body():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+@app.route("/api/account")
+@login_required
+def api_account():
+    return jsonify(_person(g.user))
+
+
+@app.route("/api/account/password", methods=["POST"])
+@login_required
+def api_my_password():
+    data = _body()
+    problem = _confirm_password(g.user, data.get("current_pass"))
+    if problem:
+        return problem
+    new = str(data.get("new_pass") or "")
+    if noc_users.password_problem(new):
+        return jsonify({"error": noc_users.password_problem(new)}), 400
+    if g.user["id"] == noc_users.OWNER_ID:
+        saved = _load_app_settings()
+        saved.pop("auth_pass", None)
+        saved["auth_pass_hash"] = generate_password_hash(new)
+        try:
+            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump(saved, f, indent=2, ensure_ascii=False)
+        except OSError as e:
+            return jsonify({"error": str(e)}), 500
+        _cfg["auth_pass_hash"] = saved["auth_pass_hash"]
+        _cfg.pop("auth_pass", None)
+    else:
+        users.set_password(g.user["id"], new)
+    sign_in(users.get(g.user["id"]))           # this browser stays signed in, the others do not
+    log_event(f"'{g.user['name']}' changed their password from {_visitor()}", "INFO")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/account/2fa/start", methods=["POST"])
+@login_required
+def api_2fa_start():
+    """A new key for the authenticator app. 2FA is on only after a code from the app was right."""
+    if g.user.get("totp"):
+        return jsonify({"error": "Two-step sign-in is already on"}), 400
+    problem = _confirm_password(g.user, _body().get("current_pass"))
+    if problem:
+        return problem
+    secret = noc_users.new_secret()
+    _new_2fa[g.user["id"]] = (secret, time.time())
+    uri = noc_users.otp_uri(secret, g.user["name"])
+    return jsonify({"ok": True, "secret": secret, "uri": uri, "qr": noc_users.qr_svg(uri)})
+
+
+@app.route("/api/account/2fa/enable", methods=["POST"])
+@login_required
+def api_2fa_enable():
+    secret, at = _new_2fa.get(g.user["id"], (None, 0))
+    if not secret or time.time() - at > 15 * 60:
+        return jsonify({"error": "That took too long. Start again."}), 400
+    step = noc_users.totp_step(secret, _body().get("code"))
+    if step is None:
+        return jsonify({"error": "That code is not right. Check that your phone sets its clock automatically."}), 400
+    _new_2fa.pop(g.user["id"], None)
+    codes = users.turn_on_2fa(g.user["id"], secret)
+    users.note_code(g.user["id"], step)
+    sign_in(users.get(g.user["id"]))
+    log_event(f"'{g.user['name']}' turned on two-step sign-in", "INFO")
+    return jsonify({"ok": True, "backup_codes": codes})
+
+
+@app.route("/api/account/2fa/disable", methods=["POST"])
+@login_required
+def api_2fa_disable():
+    problem = _confirm_password(g.user, _body().get("current_pass"))
+    if problem:
+        return problem
+    users.turn_off_2fa(g.user["id"])
+    sign_in(users.get(g.user["id"]))
+    log_event(f"'{g.user['name']}' turned off two-step sign-in from {_visitor()}", "WARN")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/users", methods=["GET", "POST", "PUT", "DELETE"])
+@login_required
+def api_users():
+    """The people who can sign in. Administrators only. Everybody changes their own login in My Login."""
+    if request.method == "GET":
+        return jsonify([_person(u) for u in users.all()])
+    data = _body()
+    try:
+        if request.method == "POST":
+            user = users.add(data.get("name"), data.get("password"), data.get("role"))
+            log_event(f"'{g.user['name']}' added the login '{user['name']}' ({user['role']})", "WARN")
+            return jsonify({"ok": True, "user": _person(user)})
+        user = users.get(data.get("id"))
+        if not user:
+            return jsonify({"error": "That login does not exist any more"}), 404
+        if user["id"] == g.user["id"]:
+            return jsonify({"error": "Use My Login to change your own login"}), 400
+        if user["id"] == noc_users.OWNER_ID:
+            return jsonify({"error": "The owner's login can only be changed by the owner"}), 403
+        if request.method == "DELETE":
+            users.remove(user["id"])
+            log_event(f"'{g.user['name']}' deleted the login '{user['name']}'", "WARN")
+            return jsonify({"ok": True})
+        done = []
+        if data.get("password"):
+            users.set_password(user["id"], data["password"])
+            done.append("new password")
+        if data.get("role") and data["role"] != user["role"]:
+            users.set_role(user["id"], data["role"])
+            done.append(f"now {data['role']}")
+        if data.get("reset_2fa"):
+            users.turn_off_2fa(user["id"])
+            done.append("two-step sign-in reset")
+        if done:
+            log_event(f"'{g.user['name']}' changed the login '{user['name']}': {', '.join(done)}", "WARN")
+        return jsonify({"ok": True})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
 
 
 # Links shown under the NOC name in the page headers (setting "header_links"; [] hides them).
@@ -2636,7 +2876,7 @@ def home():
 def dashboard():
     """The live server console."""
     return render_template("dashboard.html", app_version=APP_VERSION, scan_interval=SCAN_INTERVAL,
-                           rdp_link=_cfg.get("rdp_button") == "link")
+                           rdp_link=_cfg.get("rdp_button") == "link", role=g.user["role"])
 
 
 @app.route("/overview")
@@ -2865,6 +3105,12 @@ def api_status():
             "chart_hidden": node.get("chart_hidden", False),
             "rustdesk_id": node.get("rustdesk_id", ""),
         })
+
+    if g.user["role"] != "admin":
+        for n in result_nodes:       # logins and keys of the servers are for administrators only
+            n.update(api_key="", shares=[], rustdesk_id="", mac="")
+            if n["check"]:
+                n["check"] = {k: v for k, v in n["check"].items() if k != "token"}
 
     online_count = sum(1 for n in result_nodes if n["online"] and not n["in_maintenance"])
     maint_count = sum(1 for n in result_nodes if n["in_maintenance"])
@@ -3867,8 +4113,10 @@ def api_settings():
                 except (ValueError, TypeError):
                     pass
         # The password is changed only through new_pass + current_pass, and stored as a hash
-        for key in ("auth_pass", "auth_pass_hash", "auth_pass_set"):
+        for key in ("auth_pass", "auth_pass_hash", "auth_pass_set", "is_owner"):
             data.pop(key, None)
+        if not data.get("secret_key"):
+            data.pop("secret_key", None)     # empty = keep the current one
         new_pass = str(data.pop("new_pass", "") or "")
         current_pass = str(data.pop("current_pass", "") or "")
         if "auth_user" in data:
@@ -3876,9 +4124,14 @@ def api_settings():
             if not data["auth_user"]:
                 return jsonify({"error": "The username cannot be empty"}), 400
         if new_pass or (data.get("auth_user") and data["auth_user"] != str(_cfg.get("auth_user") or AUTH_USER)):
-            if not check_login(str(_cfg.get("auth_user") or AUTH_USER), current_pass):
-                log_event(f"Login change refused (wrong current password) from {request.remote_addr}", "WARN")
-                return jsonify({"error": "The current password is not right"}), 403
+            owner = users.get(noc_users.OWNER_ID)
+            if g.user["id"] != noc_users.OWNER_ID:
+                return jsonify({"error": "Only the owner can change the owner's login"}), 403
+            problem = _confirm_password(owner, current_pass)
+            if problem:
+                return problem
+            if any(u["name"].lower() == str(data.get("auth_user", "")).lower() for u in users.all()[1:]):
+                return jsonify({"error": "That username is already used"}), 400
         if new_pass:
             if len(new_pass) < MIN_PASSWORD_LEN:
                 return jsonify({"error": f"The new password needs at least {MIN_PASSWORD_LEN} characters"}), 400
@@ -3893,7 +4146,8 @@ def api_settings():
             _cfg.update(data)
             if new_pass:
                 _cfg.pop("auth_pass", None)
-                log_event(f"Login password changed from {request.remote_addr}", "INFO")
+                log_event(f"Login password changed from {_visitor()}", "INFO")
+                sign_in(users.get(noc_users.OWNER_ID))       # this window stays signed in, others do not
             # apply runtime-safe values immediately (no restart needed)
             SCAN_INTERVAL = data.get("scan_interval", SCAN_INTERVAL)
             PING_TIMEOUT  = data.get("ping_timeout",  PING_TIMEOUT)
@@ -3911,7 +4165,6 @@ def api_settings():
             pass
     cfg.setdefault("title",         APP_NAME)
     cfg.setdefault("auth_user",     AUTH_USER)
-    cfg.setdefault("secret_key",    SECRET_KEY)
     cfg.setdefault("scan_interval", SCAN_INTERVAL)
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
     cfg.setdefault("rdp_button",    "file")
@@ -3928,6 +4181,8 @@ def api_settings():
     has_plain = bool(cfg.pop("auth_pass", None))
     has_hash = bool(cfg.pop("auth_pass_hash", None))
     cfg["auth_pass_set"] = has_plain or has_hash
+    cfg.pop("secret_key", None)      # with this key anybody could make a sign-in without a password or 2FA
+    cfg["is_owner"] = g.user["id"] == noc_users.OWNER_ID
     return jsonify(cfg)
 
 
@@ -3972,6 +4227,13 @@ def api_cameras():
 
 def main(options=None):
     options = options if options is not None else _parse_bind_args()
+    if getattr(options, "reset_2fa", None):
+        user = users.by_name(options.reset_2fa)
+        if not user:
+            raise SystemExit(f"There is no login named {options.reset_2fa}")
+        users.turn_off_2fa(user["id"])
+        print(f"Two-step sign-in is off for {user['name']}. Sign in with the password and turn it on again.")
+        return
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
     except OSError:

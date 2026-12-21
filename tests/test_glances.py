@@ -76,7 +76,7 @@ class TestGlances(unittest.TestCase):
         self.assertIn({"val": "12.3%", "lbl": "CPU"}, noc_web.service_stats["192.0.2.10"])
         client = noc_web.app.test_client()
         with client.session_transaction() as sess:
-            sess["logged_in"] = True
+            sess.update(noc_web.session_for(noc_web.users.get("owner")))
         node = client.get("/api/status").get_json()["nodes"][0]
         self.assertEqual(node["glances_info"]["cpu_pct"], 12.3)
         noc_web.service_info["192.0.2.10"] = {"error": "down"}

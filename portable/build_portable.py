@@ -22,7 +22,7 @@ command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--one
            "--distpath", os.path.join(HERE, "dist"), "--workpath", os.path.join(HERE, "build"),
            "--specpath", os.path.join(HERE, "build"),
            "--paths", WEB, "--collect-data", "customtkinter",
-           "--hidden-import", "noc_web", "--hidden-import", "speedtest", "--hidden-import", "paramiko",
+           "--hidden-import", "noc_web", "--hidden-import", "speedtest", "--hidden-import", "paramiko", "--hidden-import", "segno",
            "--add-data", f"{os.path.join(WEB, 'templates')}{os.pathsep}templates",
            "--add-data", f"{os.path.join(WEB, 'static')}{os.pathsep}static",
            "--add-data", f"{os.path.join(ICONS, 'noc_icon.ico')}{os.pathsep}.",

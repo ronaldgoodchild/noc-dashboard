@@ -19,6 +19,16 @@
     {% if error %}
     <div class="error">⚠️ {{ error }}</div>
     {% endif %}
+    {% if code_step %}
+    <form method="POST">
+        <div class="form-group">
+            <label>Code from your authenticator app, or a backup code</label>
+            <input type="text" name="code" autocomplete="one-time-code" autocapitalize="off" maxlength="20" autofocus required>
+        </div>
+        <button type="submit" class="btn-login">🔐 Continue</button>
+    </form>
+    <div class="footer"><a href="{{ url_for('logout') }}" style="color:#60a5fa;">Back to sign in</a></div>
+    {% else %}
     <form method="POST">
         <div class="form-group">
             <label>Username</label>
@@ -30,6 +40,7 @@
         </div>
         <button type="submit" class="btn-login">🔐 Sign In</button>
     </form>
+    {% endif %}
     <div class="footer">© 2026 REGTeches — Ronald Goodchild</div>
 </div>
 </body>

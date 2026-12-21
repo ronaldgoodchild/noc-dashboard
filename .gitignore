@@ -8,6 +8,7 @@ dist/
 # Runtime data - never commit (server lists, credentials, SMS/email settings, logs)
 noc_config*.json
 noc_settings.json
+noc_users.json*
 noc_servers.json
 noc_sms*.json
 noc_status*.json

@@ -905,3 +905,37 @@ body {
     filter: drop-shadow(0 0 8px rgba(59,130,246,0.55)); }
 @media (max-width: 700px) { .header-logo { width: 30px; height: 36px; } .brand-links { display: none; } }
 @media (max-width: 420px) { .header-logo { width: 22px; height: 27px; } }
+
+/* Logins (5.22.0). A viewer does not see what the server would refuse anyway */
+body.viewer [onclick*="showAddServer("],
+body.viewer [onclick*="showAppSettings("],
+body.viewer [onclick*="showPeople("],
+body.viewer [onclick*="showNotifications("],
+body.viewer [onclick*="showBackupRestore("],
+body.viewer [onclick*="runSpeedTest("],
+body.viewer [onclick*="showNetworkScan("],
+body.viewer [onclick*="showExportImport("],
+body.viewer [onclick*="showCameras("],
+body.viewer [onclick*="railSpeedTest("],
+body.viewer [onclick*="toggleBulkMode("],
+body.viewer [onclick*="wakeOnLan("],
+body.viewer [onclick*="showSystemInfo("],
+body.viewer [onclick*="downloadRdp("],
+body.viewer [onclick*="livePing("],
+body.viewer [onclick*="toggleFavorite("],
+body.viewer [onclick*="launchRustDesk("],
+body.viewer [onclick*="showPowerControl("],
+body.viewer [onclick*="showPortScan("],
+body.viewer [onclick*="showTraceroute("],
+body.viewer [onclick*="showNslookup("],
+body.viewer [onclick*="toggleMaintenance("],
+body.viewer [onclick*="showEditServer("],
+body.viewer [onclick*="deleteServer("] { display: none; }
+.login-part { font-size: 0.9rem; margin: 1.1rem 0 0.4rem; padding-top: 0.8rem; border-top: 1px solid var(--card-border); }
+.login-note { font-size: 0.8rem; color: var(--text-dim); margin: 0.4rem 0 0.6rem; }
+.login-qr { width: max-content; max-width: 100%; margin: 0 auto; background: #fff; border-radius: 8px; line-height: 0; overflow: hidden; }
+.login-key { display: block; padding: 0.6rem; margin: 0.4rem 0; text-align: center; font-size: 0.95rem; letter-spacing: 1px;
+    border: 1px solid var(--card-border); border-radius: 8px; user-select: all; }
+.login-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; cursor: pointer; }
+.people-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.people-table th, .people-table td { text-align: left; padding: 0.45rem 0.4rem; border-bottom: 1px solid var(--card-border); }

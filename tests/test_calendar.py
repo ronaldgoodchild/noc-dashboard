@@ -22,7 +22,7 @@ class TestCalendar(unittest.TestCase):
             self.addCleanup(p.stop)
         self.client = noc_web.app.test_client()
         with self.client.session_transaction() as sess:
-            sess["logged_in"] = True
+            sess.update(noc_web.session_for(noc_web.users.get("owner")))
 
     def _save(self, date, events):
         return self.client.post("/api/calendar", json={"date": date, "events": events})

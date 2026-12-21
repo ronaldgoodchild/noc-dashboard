@@ -26,6 +26,9 @@ try:
 except ImportError:  # pragma: no cover - depends on the environment
     sync_playwright = None
 
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web")))
+import noc_users   # noqa: E402
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 WEB_APP = os.path.join(ROOT, "web", "noc_web.py")
 
@@ -163,6 +166,63 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(pill).to_have_text("1 server down: Ghost Router", timeout=45000)
         self.assertIn("1/2 online", self.page.locator("#healthPill").get_attribute("title"))
         self.assertEqual(self.js_errors, [])
+
+    def test_owner_adds_a_viewer_who_turns_on_two_step(self):
+        self._open_console()
+        self.page.get_by_role("button", name="Setup").click()
+        self.page.get_by_role("button", name="People").click()
+        self.page.fill("#pp_name", "anna")
+        self.page.fill("#pp_pass", "e2e-anna-password")
+        self.page.get_by_role("button", name="➕ Add", exact=True).click()
+        expect(self.page.locator(".people-table")).to_contain_text("anna")
+        self._shot("people")
+
+        context = self.browser.new_context(viewport={"width": 1400, "height": 900})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.on("pageerror", lambda err: self.js_errors.append(str(err)))
+        context.add_init_script("localStorage.setItem('noc_seen_problems', JSON.stringify({'down:192.0.2.1': 1}))")
+
+        def sign_in():
+            page.goto(self.base + "/login")
+            page.fill('input[name="username"]', "anna")
+            page.fill('input[name="password"]', "e2e-anna-password")
+            page.get_by_role("button", name="Sign In").click()
+
+        sign_in()
+        page.wait_for_url(self.base + "/")
+        page.goto(self.base + "/console")
+        expect(page.locator("#cardsArea")).to_contain_text("Loopback Box")
+        for name in ("Add Server", "Edit", "Del", "Maint", "Ports", "Power"):
+            self.assertEqual(page.get_by_role("button", name=name).filter(visible=True).count(), 0, name)
+        page.get_by_role("button", name="Setup").click()
+        expect(page.get_by_role("button", name="App Settings")).to_be_hidden()
+        self._shot("viewer", page)
+
+        page.get_by_role("button", name="My Login").click()
+        page.fill("#ml_current", "e2e-anna-password")
+        page.get_by_role("button", name="Turn on").click()
+        expect(page.locator(".login-qr svg")).to_be_visible()
+        self._shot("twostep", page)
+        secret = page.locator("#twofaKey").text_content().replace(" ", "")
+        page.fill("#ml_code", noc_users.totp(secret, int(time.time() // 30)))
+        page.get_by_role("button", name="Turn on").click()
+        codes = page.locator("#backupCodes").text_content().split()
+        self.assertEqual(len(codes), noc_users.BACKUP_CODES)
+
+        page.goto(self.base + "/logout")
+        sign_in()
+        page.wait_for_url(self.base + "/login/code")
+        self._shot("code", page)
+        page.fill('input[name="code"]', codes[0])
+        page.get_by_role("button", name="Continue").click()
+        page.wait_for_url(self.base + "/")
+        self.assertEqual(self.js_errors, [])
+
+    def _shot(self, name, page=None):
+        """Pictures of the new screens, only when somebody asks for them."""
+        if os.environ.get("NOC_SHOTS"):
+            (page or self.page).screenshot(path=os.path.join(os.environ["NOC_SHOTS"], name + ".png"))
 
     def test_outage_pops_up_until_acknowledged(self):
         self._login()

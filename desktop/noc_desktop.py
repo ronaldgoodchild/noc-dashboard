@@ -281,7 +281,7 @@ class LocalNoc:
         if not BUNDLE:
             sys.path.insert(0, os.path.join(os.path.dirname(HERE), "web"))
         import noc_web
-        from flask import abort, redirect, request, session
+        from flask import abort, redirect, request
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
         # Cookies are shared between ports, so use a name no other program on this PC has
         noc_web.app.config.update(SESSION_COOKIE_NAME="noc_desktop", SESSION_COOKIE_SAMESITE="Lax")
@@ -291,7 +291,7 @@ class LocalNoc:
             """The window signs itself in with a key that only this run of the program knows."""
             if not secrets.compare_digest(request.args.get("key", "").encode(), self.key.encode()):
                 abort(403)
-            session["logged_in"], session["username"], session.permanent = True, "desktop", True
+            noc_web.sign_in(noc_web.users.get("owner"))
             return redirect("/")
 
         port = self._free_port()

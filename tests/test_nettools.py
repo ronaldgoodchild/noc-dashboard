@@ -14,7 +14,7 @@ class TestNetworkTools(unittest.TestCase):
         noc_web.app.config["TESTING"] = True
         self.client = noc_web.app.test_client()
         with self.client.session_transaction() as sess:
-            sess["logged_in"] = True
+            sess.update(noc_web.session_for(noc_web.users.get("owner")))
 
     def _post(self, tool, host):
         return self.client.post(f"/api/{tool}", json={"host": host})
