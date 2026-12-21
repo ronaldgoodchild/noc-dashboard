@@ -28,7 +28,7 @@ import zipfile
 from datetime import datetime
 
 APP_NAME = "REGTeches NOC Portable"
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.1.0"
 COMPANY = "REGTeches"
 AUTHOR = "Ronald Goodchild"
 
