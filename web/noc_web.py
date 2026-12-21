@@ -13,6 +13,7 @@ import csv
 import io
 import sys
 import json
+from werkzeug.security import check_password_hash, generate_password_hash
 import time
 import uuid
 import socket
@@ -49,7 +50,7 @@ from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.20.0"
+APP_VERSION = "5.21.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -127,7 +128,7 @@ def _bootstrap_credentials(cfg):
     elif cfg.get("secret_key") in (None, "", "change-this-secret"):
         cfg["secret_key"] = secrets.token_hex(32)
         changed = True
-    if cfg.get("auth_pass") in (None, "", "changeme"):
+    if not cfg.get("auth_pass_hash") and cfg.get("auth_pass") in (None, "", "changeme"):
         cfg["auth_user"] = cfg.get("auth_user") or "admin"
         cfg["auth_pass"] = secrets.token_urlsafe(9)
         print("=" * 60)
@@ -150,7 +151,7 @@ _cfg = _bootstrap_credentials(_cfg)
 
 APP_NAME      = _cfg.get("title",        "REGTeches NOC Web Dashboard")
 AUTH_USER     = _cfg["auth_user"]
-AUTH_PASS     = _cfg["auth_pass"]
+AUTH_PASS     = _cfg.get("auth_pass", "")
 SECRET_KEY    = _cfg["secret_key"]
 SCAN_INTERVAL = int(_cfg.get("scan_interval", os.environ.get("SCAN_INTERVAL", "30")))
 PING_TIMEOUT  = int(_cfg.get("ping_timeout",  2))
@@ -2544,12 +2545,35 @@ def login_required(f):
 
 # ─── Routes ──────────────────────────────────────────────────────────────────
 
+def check_login(username, password):
+    """True when the username and password match the CURRENT settings (no restart needed).
+
+    A password changed in Settings is kept only as a hash ("auth_pass_hash"); a first-run
+    password that was never changed is still the plain "auth_pass" the launcher shows.
+    """
+    import hmac
+    user = str(_cfg.get("auth_user") or AUTH_USER)
+    if not hmac.compare_digest(str(username).encode(), user.encode()):
+        return False
+    stored_hash = _cfg.get("auth_pass_hash")
+    if stored_hash:
+        try:
+            return check_password_hash(stored_hash, str(password))
+        except (ValueError, TypeError):
+            return False
+    plain = str(_cfg.get("auth_pass", AUTH_PASS) or "")
+    return bool(plain) and hmac.compare_digest(str(password).encode(), plain.encode())
+
+
+MIN_PASSWORD_LEN = 8
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
-        if username == AUTH_USER and password == AUTH_PASS:
+        if check_login(username, password):
             session["logged_in"] = True
             session["username"] = username
             session.permanent = True
@@ -3842,12 +3866,34 @@ def api_settings():
                     data[key] = int(data[key])
                 except (ValueError, TypeError):
                     pass
+        # The password is changed only through new_pass + current_pass, and stored as a hash
+        for key in ("auth_pass", "auth_pass_hash", "auth_pass_set"):
+            data.pop(key, None)
+        new_pass = str(data.pop("new_pass", "") or "")
+        current_pass = str(data.pop("current_pass", "") or "")
+        if "auth_user" in data:
+            data["auth_user"] = str(data["auth_user"] or "").strip()
+            if not data["auth_user"]:
+                return jsonify({"error": "The username cannot be empty"}), 400
+        if new_pass or (data.get("auth_user") and data["auth_user"] != str(_cfg.get("auth_user") or AUTH_USER)):
+            if not check_login(str(_cfg.get("auth_user") or AUTH_USER), current_pass):
+                log_event(f"Login change refused (wrong current password) from {request.remote_addr}", "WARN")
+                return jsonify({"error": "The current password is not right"}), 403
+        if new_pass:
+            if len(new_pass) < MIN_PASSWORD_LEN:
+                return jsonify({"error": f"The new password needs at least {MIN_PASSWORD_LEN} characters"}), 400
+            data["auth_pass_hash"] = generate_password_hash(new_pass)
         try:
             # Keep settings the dialog does not show instead of dropping them
             data = {**_load_app_settings(), **data}
+            if new_pass:
+                data.pop("auth_pass", None)      # the old plain password is not kept
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
             _cfg.update(data)
+            if new_pass:
+                _cfg.pop("auth_pass", None)
+                log_event(f"Login password changed from {request.remote_addr}", "INFO")
             # apply runtime-safe values immediately (no restart needed)
             SCAN_INTERVAL = data.get("scan_interval", SCAN_INTERVAL)
             PING_TIMEOUT  = data.get("ping_timeout",  PING_TIMEOUT)
@@ -3865,7 +3911,6 @@ def api_settings():
             pass
     cfg.setdefault("title",         APP_NAME)
     cfg.setdefault("auth_user",     AUTH_USER)
-    cfg.setdefault("auth_pass",     AUTH_PASS)
     cfg.setdefault("secret_key",    SECRET_KEY)
     cfg.setdefault("scan_interval", SCAN_INTERVAL)
     cfg.setdefault("ping_timeout",  PING_TIMEOUT)
@@ -3879,6 +3924,10 @@ def api_settings():
     cfg.setdefault("maint_reminder_hours", 24)
     cfg.setdefault("show_calendar", False)
     cfg.setdefault("port",          int(_cfg.get("port", 8082)))
+    # never send the password (or its hash) back to the browser
+    has_plain = bool(cfg.pop("auth_pass", None))
+    has_hash = bool(cfg.pop("auth_pass_hash", None))
+    cfg["auth_pass_set"] = has_plain or has_hash
     return jsonify(cfg)
 
 

@@ -2315,8 +2315,8 @@ async function showAppSettings() {
         <div style="font-size:0.75rem;color:var(--accent);background:rgba(59,130,246,0.1);
                     border:1px solid rgba(59,130,246,0.3);border-radius:8px;
                     padding:0.5rem 0.75rem;margin-bottom:0.85rem;">
-            ℹ️ <b>Name, Username, Password, Secret Key,</b> and <b>Port</b> take effect after
-            restarting noc_web.py.&nbsp; Scan &amp; Ping intervals apply immediately.
+            ℹ️ <b>Name, Secret Key,</b> and <b>Port</b> take effect after
+            restarting noc_web.py. Username and password changes work straight away.&nbsp; Scan &amp; Ping intervals apply immediately.
         </div>
 
         <div class="form-row"><label>Dashboard Name</label>
@@ -2326,13 +2326,12 @@ async function showAppSettings() {
         <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Login Credentials</div>
         <div class="form-row"><label>Username</label>
             <input id="s_auth_user" value="${escAttr(s.auth_user||'admin')}"></div>
-        <div class="form-row"><label>Password</label>
-            <input id="s_auth_pass" type="password" value="${escAttr(s.auth_pass||'')}">
-            <label style="margin-top:0.3rem;font-size:0.72rem;cursor:pointer;display:flex;align-items:center;gap:0.35rem;">
-                <input type="checkbox" onchange="
-                    var inp=this.closest('.form-row').querySelector('#s_auth_pass');
-                    inp.type=this.checked?'text':'password';">
-                Show password</label></div>
+        <div class="form-row"><label>New password <span style="color:var(--text-dim);font-weight:400;">(leave empty to keep the current one; 8+ characters)</span></label>
+            <input id="s_new_pass" type="password" autocomplete="new-password"></div>
+        <div class="form-row"><label>New password again</label>
+            <input id="s_new_pass2" type="password" autocomplete="new-password"></div>
+        <div class="form-row"><label>Current password <span style="color:var(--text-dim);font-weight:400;">(needed to change the username or password)</span></label>
+            <input id="s_current_pass" type="password" autocomplete="current-password"></div>
 
         <hr style="border-color:var(--card-border);margin:0.6rem 0;">
         <div style="font-size:0.78rem;font-weight:600;margin-bottom:0.35rem;color:var(--text-dim);">Network</div>
@@ -2386,7 +2385,8 @@ async function saveAppSettings() {
     const data = {
         title:         document.getElementById('s_title').value.trim(),
         auth_user:     document.getElementById('s_auth_user').value.trim(),
-        auth_pass:     document.getElementById('s_auth_pass').value,
+        new_pass:      document.getElementById('s_new_pass').value,
+        current_pass:  document.getElementById('s_current_pass').value,
         secret_key:    document.getElementById('s_secret_key').value.trim(),
         scan_interval: parseInt(document.getElementById('s_scan_interval').value) || 30,
         ping_timeout:  parseInt(document.getElementById('s_ping_timeout').value) || 2,
@@ -2402,10 +2402,14 @@ async function saveAppSettings() {
     };
     if (!data.title)     { toast('❌ Dashboard name cannot be empty', 'danger'); return; }
     if (!data.auth_user) { toast('❌ Username cannot be empty', 'danger'); return; }
-    if (!data.auth_pass) { toast('❌ Password cannot be empty', 'danger'); return; }
-    await api('/api/settings', { method: 'POST', body: JSON.stringify(data) });
+    if (data.new_pass && data.new_pass.length < 8) { toast('❌ The new password needs at least 8 characters', 'danger'); return; }
+    if (data.new_pass !== document.getElementById('s_new_pass2').value) { toast('❌ The two new passwords are not the same', 'danger'); return; }
+    if (data.new_pass && !data.current_pass) { toast('❌ Type your current password to change it', 'danger'); return; }
+    try {
+        await api('/api/settings', { method: 'POST', body: JSON.stringify(data) });
+    } catch (e) { toast('❌ ' + e.message, 'danger'); return; }
     closeModal();
-    toast('✅ Settings saved! Restart noc_web.py to apply name / login / port changes.', 'success');
+    toast(data.new_pass ? '✅ Settings saved. The new password works now.' : '✅ Settings saved! Restart noc_web.py to apply name / port changes.', 'success');
 }
 
 // ─── About ───────────────────────────────────────────────────────────────────

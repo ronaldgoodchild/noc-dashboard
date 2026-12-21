@@ -7,7 +7,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
 | **Desktop** (v3.0.3) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
-| **Web** (v5.20.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
+| **Web** (v5.21.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 | **Portable** (v1.0.4, web 5.20.0) | [`portable/`](portable/) | One Windows EXE: the web edition + a small control window | Try it in a minute, or run a NOC on any PC and open it from your phone |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
