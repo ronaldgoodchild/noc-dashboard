@@ -23,7 +23,7 @@ class WebCliTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.script = self.root / "noc_web.py"
         shutil.copyfile(APP, self.script)
-        for name in ("noc_checks.py", "noc_history.py"):
+        for name in ("noc_checks.py", "noc_users.py", "noc_history.py"):
             shutil.copyfile(APP.with_name(name), self.root / name)
         # Synthetic credentials prevent import-time first-run generation. No user
         # settings or monitoring targets are loaded by these tests.
@@ -92,7 +92,7 @@ class WebCliTests(unittest.TestCase):
                 self.assertIn("--host", result.stdout)
                 self.assertIn("--port", result.stdout)
             self.assertEqual({p.name for p in self.root.iterdir()} - {"__pycache__"},
-                             {"noc_web.py", "noc_checks.py", "noc_history.py"})
+                             {"noc_web.py", "noc_checks.py", "noc_users.py", "noc_history.py"})
 
 
 if __name__ == "__main__":

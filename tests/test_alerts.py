@@ -34,7 +34,7 @@ class TestNtfy(unittest.TestCase):
 
     def _login(self):
         with self.client.session_transaction() as sess:
-            sess["logged_in"] = True
+            sess.update(noc_web.session_for(noc_web.users.get("owner")))
 
     def test_alert_is_posted_to_the_topic(self):
         self._config(ntfy_url="https://ntfy.example/", ntfy_topic="my topic")

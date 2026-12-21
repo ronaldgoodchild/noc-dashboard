@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/problems.css') }}">
 </head>
-<body>
+<body{% if role != "admin" %} class="viewer"{% endif %}>
 
 <!-- Header -->
 <div class="header" id="mainHeader">
@@ -56,7 +56,9 @@
         <div class="setup-dropdown">
             <button class="btn btn-outline" onclick="toggleSetupMenu(event)">⚙️ Setup ▾</button>
             <div class="setup-menu" id="setupMenu">
+                <button class="setup-item" onclick="showMyLogin();closeSetupMenu()">👤 My Login</button>
                 <button class="setup-item" onclick="showAppSettings();closeSetupMenu()">🛠️ App Settings</button>
+                <button class="setup-item" onclick="showPeople();closeSetupMenu()">👥 People</button>
                 <button class="setup-item" onclick="showNotifications();closeSetupMenu()">🔔 Notifications</button>
                 <button class="setup-item" onclick="showBackupRestore();closeSetupMenu()">💾 Backup &amp; Restore</button>
                 <button class="setup-item" onclick="runSpeedTest();closeSetupMenu()">🚀 Speed Test</button>
@@ -143,5 +145,6 @@ const RDP_LINK = {{ rdp_link|tojson }};   // App Settings: open rdp:// links ins
 </script>
 <script src="{{ url_for('static', filename='js/problems.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/account.js') }}"></script>
 </body>
 </html>

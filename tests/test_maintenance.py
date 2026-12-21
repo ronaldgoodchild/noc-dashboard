@@ -29,7 +29,7 @@ class TestMaintenance(unittest.TestCase):
         noc_web.app.config["TESTING"] = True
         self.client = noc_web.app.test_client()
         with self.client.session_transaction() as sess:
-            sess["logged_in"] = True
+            sess.update(noc_web.session_for(noc_web.users.get("owner")))
 
     def post(self, url, body):
         r = self.client.post(url, json=body)

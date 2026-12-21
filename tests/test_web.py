@@ -99,7 +99,7 @@ class TestSettings(unittest.TestCase):
                 json.dump({"auth_user": "u", "custom_key": {"a": 1}}, f)
             client = noc_web.app.test_client()
             with client.session_transaction() as sess:
-                sess["logged_in"] = True
+                sess.update(noc_web.session_for(noc_web.users.get("owner")))
             with mock.patch.object(noc_web, "SETTINGS_FILE", path), \
                     mock.patch.dict(noc_web._cfg), mock.patch.object(noc_web, "log_event"), \
                     mock.patch.object(noc_web, "SCAN_INTERVAL", 30), mock.patch.object(noc_web, "PING_TIMEOUT", 2):

@@ -159,7 +159,7 @@ class _Noc(unittest.TestCase):
 
     def _login(self):
         with self.client.session_transaction() as session:
-            session["logged_in"] = True
+            session.update(noc_web.session_for(noc_web.users.get("owner")))
 
     def _sent(self):
         sent = [c.args for c in self.send.call_args_list]
@@ -347,7 +347,7 @@ class TestPushChannels(unittest.TestCase):
         noc_web.app.config["TESTING"] = True
         self.client = noc_web.app.test_client()
         with self.client.session_transaction() as session:
-            session["logged_in"] = True
+            session.update(noc_web.session_for(noc_web.users.get("owner")))
         self.config = {}
         for p in (mock.patch.object(noc_web, "log_event"), mock.patch.object(noc_web, "sms_config", self.config)):
             p.start()

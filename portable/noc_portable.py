@@ -40,7 +40,7 @@ DATA_DIR = os.environ.get("NOC_DATA_DIR") or os.path.join(HERE, "NOC-Data")
 LAUNCHER_FILE = os.path.join(DATA_DIR, "portable.json")
 LAUNCHER_LOG = os.path.join(DATA_DIR, "portable.log")
 DATA_FILES = ("noc_servers.json", "noc_settings.json", "noc_cameras.json", "noc_calendar.json", "noc_maintenance.json",
-              "noc_sms.json", "noc_speedtest.json", "noc_history.db")
+              "noc_sms.json", "noc_speedtest.json", "noc_history.db", "noc_users.json")
 
 DEFAULTS = {"port": 8082, "lan": True, "open_browser": True}
 TEST_TAG = "test-server"          # first-run sample devices carry this tag so they can be removed in one go

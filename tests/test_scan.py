@@ -188,7 +188,7 @@ class TestScanUptime(unittest.TestCase):
         noc_web.app.config["TESTING"] = True
         with noc_web.app.test_client() as client:
             with client.session_transaction() as sess:
-                sess["logged_in"] = True
+                sess.update(noc_web.session_for(noc_web.users.get("owner")))
                 sess["user"] = "admin"
             data = client.get("/api/status").get_json()
         node = next(n for n in data["nodes"] if n["ip"] == self.KEY)
