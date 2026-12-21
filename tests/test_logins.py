@@ -58,6 +58,8 @@ class LoginCase(unittest.TestCase):
                       mock.patch.object(noc_web, "USERS_FILE", self.users_file),
                       mock.patch.dict(noc_web._cfg, {"auth_user": "Boss", "auth_pass": PASS}),
                       mock.patch.object(noc_web, "login_guard", noc_users.LoginGuard()),
+                      # other test files switch this on; then errors are raised instead of answered with 500
+                      mock.patch.dict(noc_web.app.config, {"TESTING": False}),
                       mock.patch.object(noc_web, "log_event")):
             patch.start()
             self.addCleanup(patch.stop)
