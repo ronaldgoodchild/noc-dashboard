@@ -245,6 +245,8 @@ class NocServer:
 
     def login(self):
         cfg = read_json(os.path.join(DATA_DIR, "noc_settings.json"), {})
+        if cfg.get("auth_pass_hash") and not cfg.get("auth_pass"):
+            return cfg.get("auth_user", "admin"), "(the password you set in Settings)"
         return cfg.get("auth_user", "admin"), cfg.get("auth_pass", "")
 
     def remove_test_servers(self):
