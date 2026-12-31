@@ -1,6 +1,6 @@
 # Privacy policy: NOC Dashboard
 
-Applies to NOC Dashboard by Ronald Goodchild / REGTeches: the Windows desktop program (2.5 and 3.x), the portable program, the web edition and the agents. Last updated: December 21, 2026.
+Applies to NOC Dashboard by Ronald Goodchild / REGTeches: the Windows desktop program (2.5 and 3.x), the portable program, the web edition and the agents. Last updated: December 31, 2026.
 
 **In short:** the program keeps its data on your own computer or server and sends nothing to us. Some of that data is sensitive, and it is stored as plain, readable text, so protect the folder it is in.
 
@@ -14,7 +14,9 @@ Applies to NOC Dashboard by Ronald Goodchild / REGTeches: the Windows desktop pr
 | Logins of other people, if you add them: username, role and a hash of the password. For everybody who turns on two-step sign-in, also the owner: the key shared with their authenticator app, and hashes of the backup codes | To let each person sign in as themselves | `noc_users.json` |
 | Cameras: names and addresses, including a login if it is part of the address | To show your cameras | `noc_cameras.json` |
 | Calendar items and speed test results | To show them to you | `noc_calendar.json`, `noc_speedtest.json` |
-| Check results, outages and average load | Uptime figures and graphs | `noc_history.db`, `noc_status.json` |
+| Network page (web 5.23 and later): addresses of your DNS servers, networks, router and AdGuard Home, with the AdGuard Home login | To show DHCP, DNS and the devices on your network | `noc_network.json` |
+| The key the NOC made for reading your router, if you set that up | To read DHCP leases and counters, nothing else | `noc_router_key` |
+| Check results, outages, average load and counts for the Network page | Uptime figures and graphs | `noc_history.db`, `noc_status.json` |
 | Event log: what happened and when, including login names and the addresses logins came from | To find out what went wrong | `noc_events.log` |
 | The address of the NOC you connect to, window settings, login cookies, the names and locations of programs you add under *My programs*, and choices such as the theme | To start where you left off | `desktop.json` and the `window` folder, or your web browser |
 
@@ -24,6 +26,7 @@ Applies to NOC Dashboard by Ronald Goodchild / REGTeches: the Windows desktop pr
 
 - **Your own servers and devices:** checks, and the logins you entered for them, to read their state or open a share.
 - **Windows PCs without an agent:** when the NOC runs on Windows (web 5.22 and later, desktop 3.1, portable 1.1), it asks servers that have a Windows share or Remote Desktop connection, or the tag `windows`, for their computer name, Windows version, running time, processor, memory and disk use, every 5 minutes. Windows signs in to them with the account that runs the NOC; the program does not see or store that password. The answers stay in your NOC.
+- **Network page, only when you set it up:** the NOC pings the addresses of the networks you name, asks your DNS servers for `example.com`, `dnssec-failed.org` and `doubleclick.net` to test them (they may pass these questions on), and reads DHCP leases from your router and statistics from AdGuard Home. That includes names and MAC addresses of devices and which websites they asked for. Only administrators can see it; the lists stay in memory and only counts are saved.
 - **Alerts, only to the services you fill in:** the name of the server, what is wrong and the time. Email goes through the mail server you choose (Gmail by default), with your email login. Text messages go by email to the mobile carrier's gateway, so that carrier sees the phone number and the message. ntfy, Discord, Slack, Telegram, Pushover and webhooks receive the message and your token for them.
 - **Web pages you ask it to watch** receive a normal page request.
 - **Speed test:** when you start one, the speed test service sees your internet address.
@@ -56,7 +59,7 @@ Everything stored is something you typed in, or the result of a task you started
 
 ## Other people's data
 
-If you enter someone else's details, such as a phone number for alerts, make sure they agree to it. If you give people their own login, tell them that the event log records when and from which address they sign in, and that administrators can read it.
+If you enter someone else's details, such as a phone number for alerts, make sure they agree to it. The Network page can show which websites the devices at home ask for: tell the people who live there. If you give people their own login, tell them that the event log records when and from which address they sign in, and that administrators can read it.
 
 ## Changes and contact
 

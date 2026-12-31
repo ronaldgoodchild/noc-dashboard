@@ -17,6 +17,8 @@ noc_cameras*.json
 noc_calendar*.json
 noc_history.db*
 noc_known_hosts
+noc_network.json*
+noc_router_key
 noc_agent_settings.json
 noc_events*.log
 backups/

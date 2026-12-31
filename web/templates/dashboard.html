@@ -48,6 +48,7 @@
     <!-- Zone 3: Actions -->
     <div class="header-right">
         <a href="/" class="btn btn-outline" style="text-decoration:none;" title="Stats and graphs">📈 Overview</a>
+        {% if role == "admin" %}<a href="/network" class="btn btn-outline" style="text-decoration:none;" title="DHCP, DNS, security and devices">🌐 Network</a>{% endif %}
         <button class="btn btn-outline" onclick="showCameras()" title="Live camera grid">📹 Cameras</button>
         <button class="btn btn-primary" onclick="forceRefresh()">🔄 Refresh</button>
         <button class="btn btn-outline" onclick="toggleRail()">📋 Log</button>

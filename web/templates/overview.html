@@ -26,6 +26,7 @@
         <span class="next-scan" style="font-size:0.72rem;color:var(--text-dim);">⏱ next scan <span id="countdown">—</span></span>
         <button class="btn" id="themeToggle" onclick="toggleTheme()" title="Toggle light / dark">🌙</button>
         <button class="btn" onclick="loadOverview()">🔄 Refresh</button>
+        {% if g.user.role == "admin" %}<a class="btn" href="/network" title="DHCP, DNS, security and devices">🌐 Network</a>{% endif %}
         <a class="btn btn-primary" href="/console">🖥️ Console</a>
         <a class="btn" href="/logout">🚪 Logout</a>
     </div>

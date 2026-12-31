@@ -133,7 +133,7 @@ body.light .ov-header { background:#e2e8f0; }
     .ov-brand h1 { font-size:0.95rem; white-space:nowrap; }
     .ov-brand .sub, .ov-actions .next-scan { display:none; }
     .ov-header .health-pill { width:100%; max-width:none; justify-content:center; }
-    .ov-actions { gap:0.4rem; }
+    .ov-actions { gap:0.4rem; flex-wrap:wrap; }
     .ov-actions .btn { flex:1 1 auto; justify-content:center; white-space:nowrap; padding:0.5rem 0.4rem; }
 }
 @media (max-width:760px){

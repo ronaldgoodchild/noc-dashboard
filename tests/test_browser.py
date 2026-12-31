@@ -390,6 +390,32 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.page.locator("#themeToggle").click()
         self.assertEqual(self.js_errors, [])
 
+    def test_network_page_setup_and_phone_widths(self):
+        self._quiet()
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.get_by_role("link", name="Network", exact=False).first.click()
+        self.page.wait_for_url(self.base + "/network")
+        expect(self.page.locator(".card")).to_have_count(6)
+        expect(self.page.locator("#dnsTop")).to_contain_text("not connected")          # no source, no numbers
+        self.page.get_by_role("button", name="Settings").click()
+        self.page.fill('[name="dns"]', "127.0.0.1")
+        self.page.fill('[name="nets"]', "Loop = 127.0.0.0/30")
+        self.page.get_by_role("button", name="Save").click()
+        expect(self.page.locator("#setupMsg")).to_contain_text("Saved")
+        self.page.get_by_label("Close").click()
+        self.page.reload()
+        expect(self.page.locator("#sources")).to_contain_text("DNS checks", timeout=30000)
+        self.page.locator("#help").click()
+        expect(self.page.locator("#dlgBody")).to_contain_text("World map")
+        self.page.keyboard.press("Escape")
+        self.page.keyboard.press("Control+k")
+        expect(self.page.locator("#search")).to_be_focused()
+        for width in (320, 390, 768, 1100, 1680):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertEqual(self.js_errors, [])
+
     def test_calendar_item_survives_a_reload(self):
         self._open_console()                                           # the calendar starts turned off
         self.page.get_by_role("button", name="Setup").click()
