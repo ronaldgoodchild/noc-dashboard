@@ -27,6 +27,7 @@ Applies to NOC Dashboard by Ronald Goodchild / REGTeches: the Windows desktop pr
 - **Your own servers and devices:** checks, and the logins you entered for them, to read their state or open a share.
 - **Windows PCs without an agent:** when the NOC runs on Windows (web 5.22 and later, desktop 3.1, portable 1.1), it asks servers that have a Windows share or Remote Desktop connection, or the tag `windows`, for their computer name, Windows version, running time, processor, memory and disk use, every 5 minutes. Windows signs in to them with the account that runs the NOC; the program does not see or store that password. The answers stay in your NOC.
 - **Network page, only when you set it up:** the NOC pings the addresses of the networks you name, asks your DNS servers for `example.com`, `dnssec-failed.org` and `doubleclick.net` to test them (they may pass these questions on), and reads DHCP leases from your router and statistics from AdGuard Home. That includes names and MAC addresses of devices and which websites they asked for. Only administrators can see it; the lists stay in memory and only counts are saved.
+- **World map (web 5.24 and later), only with a router connected:** the NOC reads the open connections of the router every minute: which device talks to which internet address. They stay in memory for 24 hours, are never saved, and are not sent to a look-up service: the country comes from a list on the NOC. Pressing **Download the list** gets that list from db-ip.com, which sees your internet address. Clicking an address runs a traceroute to it from the NOC.
 - **Alerts, only to the services you fill in:** the name of the server, what is wrong and the time. Email goes through the mail server you choose (Gmail by default), with your email login. Text messages go by email to the mobile carrier's gateway, so that carrier sees the phone number and the message. ntfy, Discord, Slack, Telegram, Pushover and webhooks receive the message and your token for them.
 - **Web pages you ask it to watch** receive a normal page request.
 - **Speed test:** when you start one, the speed test service sees your internet address.
@@ -59,7 +60,7 @@ Everything stored is something you typed in, or the result of a task you started
 
 ## Other people's data
 
-If you enter someone else's details, such as a phone number for alerts, make sure they agree to it. The Network page can show which websites the devices at home ask for: tell the people who live there. If you give people their own login, tell them that the event log records when and from which address they sign in, and that administrators can read it.
+If you enter someone else's details, such as a phone number for alerts, make sure they agree to it. The Network page can show which websites the devices at home ask for and which countries they connect to: tell the people who live there. If you give people their own login, tell them that the event log records when and from which address they sign in, and that administrators can read it.
 
 ## Changes and contact
 

@@ -14,6 +14,7 @@ import io
 import sys
 import json
 import hmac
+import ipaddress
 from werkzeug.security import generate_password_hash
 import time
 import uuid
@@ -48,13 +49,14 @@ from markupsafe import Markup
 
 import noc_checks
 import noc_network
+import noc_places
 import noc_users
 import noc_windows
 from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.23.0"
+APP_VERSION = "5.24.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -2996,6 +2998,36 @@ def api_network_history():
     return jsonify(saved_history.net_view(name))
 
 
+@app.route("/api/network/countries", methods=["POST"])
+@login_required
+def api_network_countries():
+    """Download the list of countries (DB-IP Lite) for the map: only when somebody presses the button."""
+    try:
+        network.countries.download()
+    except (OSError, ValueError) as e:
+        return jsonify({"error": f"The country list was not downloaded: {e}"}), 502
+    log_event("Country list for the Network page downloaded from db-ip.com", "INFO")
+    return jsonify({"ok": True, "list": network.countries.date()})
+
+
+@app.route("/api/network/route", methods=["POST"])
+@login_required
+def api_network_route():
+    """The way to an outside address, with the country of every step."""
+    host = _tool_host()
+    try:
+        good = ipaddress.ip_address(host or "").is_global
+    except ValueError:
+        good = False
+    if not good:
+        return jsonify({"error": "Only for addresses on the internet"}), 400
+    output = _traceroute(host)
+    hops = noc_places.parse_route(output)
+    if not any(hops):
+        return jsonify({"error": output.strip()[:200]}), 502
+    return jsonify({"host": host, "hops": [{"ip": ip, "country": network.countries.find(ip) if ip else ""} for ip in hops]})
+
+
 @app.route("/api/network/setup", methods=["GET", "POST"])
 @login_required
 def api_network_setup():
@@ -3877,6 +3909,10 @@ def api_traceroute():
     host = _tool_host()
     if not host:
         return jsonify({"error": "No valid host specified"}), 400
+    return jsonify({"host": host, "output": _traceroute(host)})
+
+
+def _traceroute(host):
     try:
         if platform.system() == "Windows":
             cmd = ["tracert", "-d", "-w", "1000", "-h", "20", host]
@@ -3890,7 +3926,7 @@ def api_traceroute():
         output = "Traceroute timed out after 60 seconds."
     except Exception as e:
         output = f"Error: {e}"
-    return jsonify({"host": host, "output": output})
+    return output
 
 
 @app.route("/api/nslookup", methods=["POST"])

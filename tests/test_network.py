@@ -316,7 +316,7 @@ class TestPages(unittest.TestCase):
 
     def test_only_for_administrators(self):
         self.assertIn("/login", noc_web.app.test_client().get("/network").location)
-        for name in ("network_page", "api_network", "api_network_history", "api_network_setup"):
+        for name in ("network_page", "api_network", "api_network_history", "api_network_setup", "api_network_countries", "api_network_route"):
             self.assertNotIn(name, noc_web.VIEWER_GET | noc_web.VIEWER_POST)
         owner = self.client(noc_web.users.get(noc_users.OWNER_ID))
         page = owner.get("/network").get_data(as_text=True)
@@ -334,7 +334,7 @@ class TestPages(unittest.TestCase):
         except ImportError:
             self.skipTest("paramiko is not installed")
         r = owner.post("/api/network/setup", json={"router": {"host": "192.0.2.1"}, "adguard": {"url": "http://192.0.2.1", "password": "synthetic"}})
-        self.assertRegex(r.get_json()["router"]["command"], r"^echo 'command=.* ssh-ed25519 \S+ noc-dashboard' >> ")
+        self.assertRegex(r.get_json()["router"]["command"], r"^touch \S+; sed -i '/ noc-dashboard\$/d' \S+; echo 'command=.* ssh-ed25519 \S+ noc-dashboard' >> ")
         self.assertNotIn("synthetic", r.get_data(as_text=True))
         self.assertNotIn("PRIVATE", r.get_data(as_text=True))
         first = r.get_json()["router"]["command"]
@@ -351,6 +351,27 @@ class TestPages(unittest.TestCase):
         self.assertEqual(d["devices"][0]["noc"], "NAS")                # the machine, not a service on it
         self.assertEqual([e["severity"] for e in d["sign_ins"]], ["Medium"])
         self.assertEqual(d["servers"]["total"], 2)
+
+    def test_map(self):
+        owner = self.client(noc_web.users.get(noc_users.OWNER_ID))
+        good = {"home": ["40.7128", "-74.006"]}
+        self.assertEqual(owner.post("/api/network/setup", json=good).get_json()["home"], [40.71, -74.01])     # rounded: a town, not a house
+        for bad in ("x", ["91", "0"], ["1"], ["nan", "0"], 5):
+            self.assertEqual(owner.post("/api/network/setup", json={"home": bad}).status_code, 400, bad)
+        with mock.patch.object(noc_web, "_traceroute", return_value=" 1  192.168.7.1  1 ms\n 2  8.8.8.8  9 ms\n") as trace:
+            for bad in ("192.168.7.1", "example.com", "-I", "", "127.0.0.1"):
+                self.assertEqual(owner.post("/api/network/route", json={"host": bad}).status_code, 400, bad)
+            trace.assert_not_called()
+            r = owner.post("/api/network/route", json={"host": "8.8.8.8"}).get_json()
+            self.assertEqual([h["ip"] for h in r["hops"]], ["192.168.7.1", "8.8.8.8"])
+            trace.return_value = "traceroute is not installed"
+            self.assertEqual(owner.post("/api/network/route", json={"host": "8.8.8.8"}).status_code, 502)
+        with mock.patch.object(noc_web.network.countries, "download", side_effect=OSError("no internet")):
+            self.assertEqual(owner.post("/api/network/countries").status_code, 502)
+        with mock.patch.object(noc_web.network.countries, "download") as download:
+            owner.get("/api/network")
+            download.assert_not_called()                                # only the button downloads it
+            self.assertTrue(owner.post("/api/network/countries").get_json()["ok"])
 
     def test_settings_are_in_the_backup_but_the_key_is_not(self):
         names = noc_web._data_files()

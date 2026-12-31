@@ -3,6 +3,10 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **5.24.0**: a **world map** on the Network page: the countries your network connected to in the last 24 hours, with lines from home and the newest one highlighted, and a list of which device connected where. Click a country to filter, or an address to draw the way to it (traceroute).
+  - It uses the open connections of the OpenWrt or GL.iNet router. **Run the router command from ⚙️ Settings again**, also if the router was connected before; it replaces the old line and leaves other keys alone.
+  - The country comes from a list on the NOC (DB-IP Lite, about 5 MB, downloaded when you press the button; new file `noc_countries.csv.gz`), so addresses are not sent to a look-up service. Connections stay in memory only.
+  - A country is where the server is, not who owns it: big sites often answer from nearby, and a VPN shows only its own exit.
 - Web **5.23.0**: new **Network page** (🌐 Network, administrators only) with DHCP, DNS, DNS filtering, service health and devices on one dark screen: stat cards with the change since yesterday, graphs for 5 hours to 30 days, search (Ctrl+K) and a list that says where every number comes from. It has three optional, read-only sources, chosen under ⚙️ Settings on the page:
   - the **NOC itself** (no login): look-up time, DNSSEC and ad blocking of your DNS servers every minute, and which addresses of your networks answer a ping every 10 minutes;
   - an **OpenWrt or GL.iNet router**: DHCP leases, use of the address pools, DHCP and DNS requests. The NOC makes its own SSH key and shows one command for the router; that key can only read these numbers, and no router password is asked or stored;

@@ -7,7 +7,7 @@ const nice = n => n == null ? '—' : n >= 100 ? num(Math.round(n)) : String(+n.
 const tag = (text, kind = '') => `<span class="tag ${kind}">${esc(text)}</span>`;
 const off = (what, needs) => `<div class="off"><b>${esc(what)}: not connected</b><span>${esc(needs)}</span><button type="button" data-setup>Set up</button></div>`;
 const NEEDS = {
-    router: 'Needs the DHCP leases and counters of your router (read-only key).',
+    router: 'Needs the numbers of your router (read-only key).',
     adguard: 'Needs AdGuard Home as your DNS filter.',
     checks: 'Needs your DNS server and network in Settings.',
 };
@@ -273,13 +273,14 @@ function renderClients() {
     const bar = (text, n, of, cls = '') => `<div class="over"><span>${esc(text)}</span><b>${n}</b><div class="bar"><i class="${cls}" style="width:${of ? 100 * n / of : 0}%"></i></div></div>`;
     $('overview').innerHTML = all ? '<h3>Network overview (devices)</h3>' + bar('Watched by the NOC', D.devices.filter(d => d.noc).length, all) + bar('Other devices', D.devices.filter(d => !d.noc).length, all, 'low')
         + (D.router ? bar('With a DHCP lease', D.devices.filter(d => d.lease).length, all) + bar('Reserved in the router', D.router.reserved, all, 'low') : '')
-        + '<div class="hint">No world map: these devices are all on your own network.</div>' : need('Devices', 'devices');
+        : need('Devices', 'devices');
     const traffic = a ? num(a.queries) : D.day.dns_rate && D.day.dns_rate[0] != null ? '≈ ' + num(Math.round(D.day.dns_rate[0] * 1440)) : 'not connected';
     $('totals').innerHTML = `<div>Known devices<b>${all || '—'}</b></div><div>Active now<b>${D.swept ? on.length : '—'}</b></div><div>DNS queries (${a ? period(a) : '24 h'})<b>${traffic}</b></div>`;
 }
 
 function render() {
     renderCards(); renderSources(); renderActivity(); renderSubnets(); renderDns(); renderLeases(); renderSecurity(); renderHealth(); renderClients();
+    if (window.renderMap) renderMap();          // network_map.js draws it itself when it loads later
     $('bellCount').hidden = !D.problems.length; $('bellCount').textContent = D.problems.length;
 }
 
@@ -347,7 +348,7 @@ $('help').onclick = () => {
         ['Blocked threats and events', a ? LIVE : SUB, a ? 'AdGuard Home, plus sign-ins to the NOC' : 'Failed sign-ins to the NOC and certificate warnings'],
         ['HA cluster', SUB, 'There is no cluster at home: this shows if DHCP, DNS and your servers work'],
         ['DNS tunneling, newly seen domains', OFF, 'No source at home measures these, so they are left out'],
-        ['World map', OFF, 'Left out: all clients are on your own network'],
+        ['World map', D.map.connected && D.map.list ? LIVE : OFF, !D.map.connected ? 'Needs the open connections of your router' : D.map.list ? 'Open connections of the router; countries from a list on the NOC' : 'Needs the list of countries (button on the panel)'],
     ];
     open('❔ Where the numbers come from', `<table><tr><th>Panel</th><th>State</th><th>Source</th></tr>${rows.map(([p, t, w]) => `<tr><td>${esc(p)}</td><td>${t}</td><td>${esc(w)}</td></tr>`).join('')}</table>
         <p class="hint">Everything is read-only: this page never changes your router or your DNS. Updated ${esc(D.time)}.</p>`);
@@ -367,10 +368,11 @@ function showSetup(c, message = '') {
         <fieldset><legend>1. Checks by the NOC (no login needed)</legend>
             <label>DNS servers, separated by commas (usually your router)<input name="dns" value="${esc(dns)}" placeholder="192.168.1.1"></label>
             <label>Networks to search for devices, one per line: name = network<textarea name="nets" rows="2" placeholder="Home = 192.168.1.0/24">${esc(nets)}</textarea></label>
+            <label>Home on the world map: latitude, longitude (rounded; empty = no lines)<input name="home" value="${esc((c.home || []).join(', '))}" placeholder="40.7, -74.0"></label>
             ${fresh && guess ? '<div class="hint">Filled in with a guess from your server list. Check it before you save.</div>' : ''}</fieldset>
         <fieldset><legend>2. Router: DHCP leases and counters (OpenWrt or GL.iNet)</legend>
             <div class="cols"><label>Router address<input name="host" value="${esc(c.router.host)}" placeholder="empty = not used"></label><label>SSH username<input name="user" value="${esc(c.router.user)}"></label></div>
-            ${c.router.command ? `<label>Run this once on the router (ssh ${esc(c.router.user)}@${esc(c.router.host)}). It adds a key that can only read the leases and counters:<textarea class="cmd" id="cmd" readonly>${esc(c.router.command)}</textarea></label><button type="button" id="copy" class="link">📋 Copy</button>`
+            ${c.router.command ? `<label>Run this once on the router (ssh ${esc(c.router.user)}@${esc(c.router.host)}). It adds a key that can only read the leases, counters and open connections:<textarea class="cmd" id="cmd" readonly>${esc(c.router.command)}</textarea></label><button type="button" id="copy" class="link">📋 Copy</button>`
             : `<div class="hint">${esc(c.router.key_error || 'Save the address first: the NOC then makes its own key and shows one command for the router. No router password is asked or stored.')}</div>`}</fieldset>
         <fieldset><legend>3. AdGuard Home: domains, blocked names, clients</legend>
             <label>Address<input name="url" value="${esc(c.adguard.url)}" placeholder="http://192.168.1.1:3000 (empty = not used)"></label>
@@ -387,7 +389,7 @@ function showSetup(c, message = '') {
         const subnets = f.nets.value.split('\n').filter(l => l.trim()).map(l => { const at = l.lastIndexOf('='); return { name: at < 0 ? '' : l.slice(0, at), cidr: l.slice(at + 1).trim() }; });
         try {
             const saved = await getJson('/api/network/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-                dns_servers: f.dns.value.split(/[,\s]+/).filter(Boolean), subnets, router: { host: f.host.value, user: f.user.value },
+                home: f.home.value.trim() ? f.home.value.split(',').map(x => x.trim()) : null, dns_servers: f.dns.value.split(/[,\s]+/).filter(Boolean), subnets, router: { host: f.host.value, user: f.user.value },
                 adguard: { url: f.url.value, user: f.aduser.value, password: f.adpass.value } }) });
             showSetup(saved, '✅ Saved. The first numbers come in a few seconds.');
             for (const wait of [3, 12, 40]) setTimeout(load, wait * 1000);

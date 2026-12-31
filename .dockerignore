@@ -10,6 +10,9 @@ web/noc_speedtest.json
 web/noc_cameras.json
 web/noc_calendar.json
 web/noc_history.db*
+web/noc_router_key
+web/noc_network.json
+web/noc_countries.csv.gz*
 web/noc_known_hosts
 web/noc_events.log
 desktop
