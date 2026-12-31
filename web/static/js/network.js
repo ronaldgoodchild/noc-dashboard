@@ -17,6 +17,26 @@ const RANGE_HOURS = { '5h': 5, '24h': 24, '7d': 168, '30d': 720 };
 let D = null, H = null, range = '24h';
 try { range = RANGE_HOURS[localStorage.getItem('noc_net_range')] ? localStorage.getItem('noc_net_range') : '24h'; } catch { /* private window */ }
 
+// One screen: from a laptop window up, the tiles share the window and the text grows or shrinks with it.
+// Smaller windows (phones) scroll. The button in the sidebar turns it off; every browser remembers its choice.
+let fitted = true, size = 1;
+try { fitted = localStorage.getItem('noc_net_fit') !== 'off'; } catch { /* private window */ }
+const isFit = () => document.body.classList.contains('fit');
+function fitScreen() {
+    const w = innerWidth, h = innerHeight, wide = w > 1250 || (w >= 1050 && w > h * 1.2), able = wide ? h >= 600 : w >= 900 && h >= 800;
+    const before = isFit() + ' ' + size;
+    document.body.classList.toggle('fit', fitted && able);
+    document.body.classList.toggle('wide', wide);
+    size = isFit() ? Math.round(100 * Math.min(1.8, Math.max(0.78, wide ? Math.min(w / 1750, h / 980) : Math.min(w / 1100, h / 1150)))) / 100 : 1;
+    document.documentElement.style.setProperty('--s', size);
+    $('fit').hidden = !able;
+    $('fit').title = fitted ? 'Show the long page with everything in full' : 'Fit everything on one screen';
+    $('fit').lastElementChild.textContent = fitted ? 'Long Page' : 'Fit to Screen';
+    if (D && before !== isFit() + ' ' + size) render();
+}
+addEventListener('resize', fitScreen);
+$('fit').onclick = () => { fitted = !fitted; try { localStorage.setItem('noc_net_fit', fitted ? 'on' : 'off'); } catch { /* private window */ } fitScreen(); };
+
 function left(sec) {
     if (sec == null) return 'reserved';
     const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
@@ -123,14 +143,14 @@ function draw(id, labels, sets, legend, extra = {}) {
         fill: true, borderWidth: 2, pointRadius: 0, pointHitRadius: 10, tension: 0.35, spanGaps: false,
     }));
     const old = charts[id];
-    if (old && old.data.datasets.map(s => s.label).join() === sets.map(s => s.label).join()) {
+    if (old && old.textSize === size && old.data.datasets.map(s => s.label).join() === sets.map(s => s.label).join()) {
         old.data.labels = labels;
         datasets.forEach((s, i) => { old.data.datasets[i].data = s.data; });
         old.update('none');
         return true;
     }
     if (old) old.destroy();
-    const ticks = { color: '#a9bdd2', font: { size: 11 } }, grid = { color: '#12304d88' };
+    const font = { size: Math.round(11 * size) }, ticks = { color: '#a9bdd2', font }, grid = { color: '#12304d88' };
     const scales = { x: { ticks: { ...ticks, maxTicksLimit: 9, maxRotation: 0, autoSkipPadding: 14 }, grid }, y: { beginAtZero: true, ticks: { ...ticks, maxTicksLimit: 6 }, grid, ...extra.y } };
     if (sets.some(s => s.axis === 'y1')) scales.y1 = { position: 'right', beginAtZero: true, ticks: { ...ticks, maxTicksLimit: 6, precision: 0 }, grid: { display: false } };
     charts[id] = new Chart($(id), {
@@ -138,9 +158,10 @@ function draw(id, labels, sets, legend, extra = {}) {
         options: {
             responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, scales,
             layout: { padding: { top: 8 } },
-            plugins: { legend: { display: legend, position: 'bottom', labels: { color: '#d5e2ef', boxWidth: 8, boxHeight: 8, usePointStyle: true, font: { size: 11 } } } },
+            plugins: { legend: { display: legend, position: 'bottom', labels: { color: '#d5e2ef', boxWidth: 8, boxHeight: 8, usePointStyle: true, font } } },
         },
     });
+    charts[id].textSize = size;
     return true;
 }
 
@@ -208,7 +229,7 @@ function renderDns() {
         + tile('bolt', a ? 'Avg response' : 'Look-up time', ms == null ? '—' : nice(ms) + ' ms', ms == null ? '' : ms > 150 ? 'warn' : 'good')
         + tile('shield', 'DNSSEC check', !known.length ? 'unknown' : known.every(s => s.dnssec) ? 'Working' : 'Off', !known.length ? '' : known.every(s => s.dnssec) ? 'good' : 'warn')
         + tile('block', 'Ad blocking', !ads.length ? 'unknown' : ads.every(s => s.blocks_ads) ? 'On' : ads.some(s => s.blocks_ads) ? 'Partly' : 'Off', !ads.length ? '' : ads.every(s => s.blocks_ads) ? 'good' : 'warn');
-    $('dnsTop').innerHTML = a ? `<h3>Top queried domains (${period(a)})</h3><table><tr><th>Domain</th><th class="num">Queries</th></tr>${a.top_domains.slice(0, 6).map(([d, n]) => `<tr><td title="${esc(d)}">${esc(d)}</td><td class="num">${n.toLocaleString()}</td></tr>`).join('')}</table>` : need('Top queried domains', 'adguard');
+    $('dnsTop').innerHTML = a ? `<h3>Top queried domains (${period(a)})</h3><table><tr><th>Domain</th><th class="num">Queries</th></tr>${a.top_domains.slice(0, isFit() ? 20 : 6).map(([d, n]) => `<tr><td title="${esc(d)}">${esc(d)}</td><td class="num">${n.toLocaleString()}</td></tr>`).join('')}</table>` : need('Top queried domains', 'adguard');
 }
 
 function leaseRows(list) {
@@ -221,7 +242,7 @@ function renderLeases() {
     const list = [...D.devices].sort((x, y) => !!y.online - !!x.online || !!y.lease - !!x.lease);
     $('leaseTitle').innerHTML = D.router ? 'DHCP Lease Details <small>(recent / active)</small>' : 'Devices on the Network <small>(found by the NOC)</small>';
     $('viewAll').hidden = !list.length;
-    $('leases').innerHTML = !list.length ? need('DHCP leases', 'router') : leaseRows(list.slice(0, 7))
+    $('leases').innerHTML = !list.length ? need('DHCP leases', 'router') : leaseRows(isFit() ? list : list.slice(0, 7))
         + (D.router ? '' : `<div class="hint">MAC address and lease time: not connected. ${esc(failed('router') || NEEDS.router)} <button type="button" class="link" data-setup>Set up</button></div>`);
 }
 
@@ -238,7 +259,7 @@ function renderSecurity() {
         : count('lock', 'NOC sign-in alerts', signs, 'warn') + count('shield', 'Certificate warnings', certs, 'bad') + count('globe', 'DNS servers down', D.dns.filter(s => !s.online).length, 'bad'))
         + count('laptop', 'Devices not in the NOC', unknown().length, 'warn');
     const events = [...(a ? a.events.map(e => ({ ...e, at: new Date(e.time), detail: e.domain })) : []),
-        ...D.sign_ins.map(e => ({ ...e, at: new Date(e.time.replace(' ', 'T')), detail: 'NOC' }))].sort((x, y) => y.at - x.at).slice(0, 6);
+        ...D.sign_ins.map(e => ({ ...e, at: new Date(e.time.replace(' ', 'T')), detail: 'NOC' }))].sort((x, y) => y.at - x.at).slice(0, isFit() ? 30 : 6);
     const today = new Date().toDateString();
     $('events').innerHTML = events.length ? `<table><tr><th>Time</th><th>Event</th><th>Domain</th><th>Severity</th></tr>${events.map(e =>
         `<tr><td>${when(e.at, e.at.toDateString() !== today)}</td><td title="${esc(e.event)}">${esc(e.event)}</td><td title="${esc(e.detail)}">${esc(e.detail)}</td><td>${tag(e.severity, { High: 'bad', Medium: 'warn', Low: 'good' }[e.severity])}</td></tr>`).join('')}</table>`
@@ -262,11 +283,11 @@ function renderClients() {
     const a = D.adguard, on = online(), all = D.devices.length;
     const name = ip => (D.devices.find(d => d.ip === ip) || {}).noc || (a.client_names || {})[ip] || (D.devices.find(d => d.ip === ip) || {}).name || '';
     if (a) {
-        $('topClients').innerHTML = `<h3>Top clients by DNS traffic (${period(a)})</h3><table><tr><th>Client</th><th class="num">Queries</th></tr>${a.top_clients.slice(0, 6).map(([ip, n]) =>
+        $('topClients').innerHTML = `<h3>Top clients by DNS traffic (${period(a)})</h3><table><tr><th>Client</th><th class="num">Queries</th></tr>${a.top_clients.slice(0, isFit() ? 20 : 6).map(([ip, n]) =>
             `<tr><td>${esc(ip)} ${name(ip) ? `(${esc(name(ip))})` : ''}</td><td class="num">${n.toLocaleString()}</td></tr>`).join('')}</table>`
             + (a.top_clients.length === 1 ? '<div class="hint">Only one client: the router asks for everybody. Turn on “AdGuard Home Handle Client Requests” on a GL.iNet router to see each device.</div>' : '');
     } else {
-        $('topClients').innerHTML = D.swept ? `<h3>Devices that are not in the NOC list</h3><table><tr><th>Device</th><th class="num">Answers in</th></tr>${unknown().slice(0, 6).map(d =>
+        $('topClients').innerHTML = D.swept ? `<h3>Devices that are not in the NOC list</h3><table><tr><th>Device</th><th class="num">Answers in</th></tr>${unknown().slice(0, isFit() ? 40 : 6).map(d =>
             `<tr><td>${esc(d.ip)} (${esc(label(d))})</td><td class="num">${nice(d.ms)} ms</td></tr>`).join('') || '<tr><td colspan="2">None: the NOC knows them all.</td></tr>'}</table>
             <div class="hint">Top clients by DNS traffic: not connected. ${esc(NEEDS.adguard)}</div>` : need('Top clients', 'adguard');
     }
@@ -411,6 +432,7 @@ document.querySelectorAll('.side a[href^="#"]').forEach(a => a.addEventListener(
 $('range').value = range;
 $('range').onchange = () => { range = $('range').value; try { localStorage.setItem('noc_net_range', range); } catch { /* private window */ } load(); };
 
+fitScreen();
 load();
 setInterval(() => { if (!document.hidden) load(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
