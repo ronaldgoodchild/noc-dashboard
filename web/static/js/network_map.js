@@ -60,9 +60,9 @@ function drawMap() {
     c.scale(ratio, ratio);
     const places = m.places.filter(p => MIDDLE[p.country]), newest = places[0], home = m.home && at(...m.home);
     const lit = new Set(land ? places.map(p => land.of[p.country]).filter(n => n >= 0) : []), hot = land && newest ? land.of[newest.country] : -1;
-    const size = Math.max(1, w / 360 * STEP * 0.3);
+    const size = Math.max(1, w / 360 * STEP * 0.36);
     for (const [lon, lat, n] of land ? land.dots : []) {
-        c.fillStyle = n === hot ? '#22e39a' : lit.has(n) ? '#1e9bff' : '#1d3f60';
+        c.fillStyle = n === hot ? '#22e39a' : lit.has(n) ? '#4db8ff' : '#356c9e';
         c.beginPath(); c.arc(...at(lat, lon), size, 0, 7); c.fill();
     }
     const curve = (a, b, color, width, dash = []) => {
@@ -95,15 +95,14 @@ const deviceName = ip => { const d = D.devices.find(x => x.ip === ip); return d 
 
 function renderMap() {
     const m = D.map, places = m.places, ready = m.connected && m.list;
-    $('mapBody').hidden = !m.total; $('mapOff').hidden = ready && !!m.total;
+    $('mapSide').hidden = !m.total; $('mapOff').hidden = ready && !!m.total;
     $('mapOff').innerHTML = !m.connected ? (D.router ? off('Connections', 'The router still has the command of an older version. Run the new one from the settings.') : need('Connections', 'router'))
         : !m.list ? `<div class="off"><b>One thing is missing: the list of countries</b><span>It stays on the NOC, so your addresses are not sent to a look-up service. About 5 MB from <a href="https://db-ip.com/db/download/ip-to-country-lite" target="_blank" rel="noopener">db-ip.com</a>, free under the CC BY 4.0 licence.</span><button type="button" id="getList">⬇️ Download the list</button><span id="listMsg"></span></div>`
             : m.total ? '' : '<div class="off">No connections seen yet. The router is asked every minute.</div>';
-    if (!m.total) return;
     const now = places[0];
     $('mapNow').innerHTML = now ? `Newest: <b class="good">${esc(countryName(now.country))}</b>, ${ago(now.began)} · ${places.length} ${places.length === 1 ? 'country' : 'countries'} in 24 h${m.home ? '' : ' · <button type="button" class="link" data-setup>set home for the lines</button>'}` : '';
     $('mapNote').innerHTML = (landError ? 'The outline of the map could not be loaded from the jsDelivr CDN. ' : '')
-        + 'Where the server is, not who owns it: big sites often answer from a nearby country, and a VPN shows only its own exit.'
+        + (!m.total ? '' : 'Where the server is, not who owns it: big sites often answer from a nearby country, and a VPN shows only its own exit.')
         + (m.list ? ` Countries: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>, saved ${esc(m.list)}. <button type="button" class="link" id="getList">Update</button> <span id="listMsg"></span>` : '');
     $('mapPlaces').innerHTML = places.slice(0, 40).map(p => `<button type="button" class="place${p.country === chosen ? ' on' : ''}" data-country="${esc(p.country)}" title="${p.devices} device${p.devices === 1 ? '' : 's'}, ${p.addresses} address${p.addresses === 1 ? '' : 'es'}">${esc(countryName(p.country))} <b>${p.addresses}</b></button>`).join('');
     const rows = m.recent.filter(r => !chosen || r.country === chosen).slice(0, 9);
