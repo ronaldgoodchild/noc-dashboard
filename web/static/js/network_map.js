@@ -58,17 +58,17 @@ async function loadLand() {
 }
 
 function drawMap() {
-    const canvas = $('worldMap'), m = D && D.map;
-    if (!m || !canvas.clientWidth) return;
-    const w = canvas.clientWidth, h = Math.round(w * (TOP - BOTTOM) / 360), ratio = window.devicePixelRatio || 1;
-    canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + 'px';
+    const canvas = $('worldMap'), box = $('mapBox'), m = D && D.map, shape = (TOP - BOTTOM) / 360;
+    if (!m || !box.clientWidth) return;
+    const w = Math.floor(isFit() ? Math.min(box.clientWidth, box.clientHeight / shape) : box.clientWidth), h = Math.round(w * shape), ratio = window.devicePixelRatio || 1;
+    canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
     const c = canvas.getContext('2d'), at = (lat, lon) => [(lon + 180) / 360 * w, (TOP - lat) / (TOP - BOTTOM) * h];
     c.scale(ratio, ratio);
     const places = (vpn ? m.places : m.browsing).filter(p => MIDDLE[p.country]), newest = places[0], home = m.home && at(...m.home);
     const lit = new Set(land ? places.map(p => land.of[p.country]).filter(n => n >= 0) : []), hot = land && newest ? land.of[newest.country] : -1;
     const size = Math.max(1, w / 360 * STEP * 0.36);
     for (const [lon, lat, n] of land ? land.dots : []) {
-        c.fillStyle = n === hot ? '#22e39a' : lit.has(n) ? '#4db8ff' : '#356c9e';
+        c.fillStyle = n === hot ? '#22e39a' : lit.has(n) ? '#6cc6ff' : '#3f7db5';
         c.beginPath(); c.arc(...at(lat, lon), size, 0, 7); c.fill();
     }
     const curve = (a, b, color, width, dash = []) => {
@@ -79,7 +79,7 @@ function drawMap() {
     spots = places.map(p => ({ ...p, xy: at(...MIDDLE[p.country]) }));
     for (const s of [...spots].reverse()) {                          // the newest is drawn last, on top
         const first = s.country === newest.country, picked = s.country === chosen, hours = (Date.now() / 1000 - s.began) / 3600;
-        const color = first ? '#22e39a' : picked ? '#ffd166' : '#22d3ee', fade = first || picked ? 1 : Math.max(0.25, 0.85 - hours / 30);
+        const color = first ? '#22e39a' : picked ? '#ffd166' : '#3fe0ff', fade = first || picked ? 1 : Math.max(0.25, 0.85 - hours / 30);
         c.globalAlpha = fade;
         if (first || picked) { c.shadowColor = color; c.shadowBlur = 10; }
         if (home) curve(home, s.xy, color, first || picked ? 2 : 1);
@@ -112,7 +112,7 @@ function renderMap() {
         + (m.list ? ` Countries: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>, saved ${esc(m.list)}. <button type="button" class="link" id="getList">Update</button> <span id="listMsg"></span>` : '');
     $('mapVpn').checked = !vpn;
     $('mapPlaces').innerHTML = places.slice(0, 40).map(p => `<button type="button" class="place${p.country === chosen ? ' on' : ''}" data-country="${esc(p.country)}" title="${p.devices} device${p.devices === 1 ? '' : 's'}, ${p.addresses} address${p.addresses === 1 ? '' : 'es'}">${esc(countryName(p.country))} <b>${p.addresses}</b></button>`).join('');
-    const rows = m.recent.filter(r => (vpn || !r.vpn) && (!chosen || r.country === chosen)).slice(0, 9);
+    const rows = m.recent.filter(r => (vpn || !r.vpn) && (!chosen || r.country === chosen)).slice(0, isFit() ? 60 : 9);
     $('mapRecent').innerHTML = `<table><tr><th>When</th><th>Device</th><th>To</th><th>Country</th><th>For</th></tr>${rows.map(r =>
         `<tr><td>${ago(r.began)}</td><td title="${esc(r.device)}">${esc(deviceName(r.device))}</td><td title="${esc(r.ip)}"><button type="button" class="link" data-route="${esc(r.ip)}" title="Show the way to ${esc(r.ip)}">${esc(r.site || r.ip)}</button></td><td title="${esc(countryName(r.country))}">${esc(countryName(r.country))}</td><td>${r.in ? tag('from outside', 'warn') : esc(SERVICES[r.port] || (r.port ? 'port ' + r.port : '—'))}</td></tr>`).join('')
         || '<tr><td colspan="5">Nothing among the newest connections.</td></tr>'}</table>`;

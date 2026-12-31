@@ -419,6 +419,32 @@ class TestDashboardInBrowser(unittest.TestCase):
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
         self.assertEqual(self.js_errors, [])
 
+    def test_network_page_fits_on_one_screen(self):
+        self._quiet()
+        self._login()
+        self.page.wait_for_url(self.base + "/")
+        self.page.goto(self.base + "/network")
+        expect(self.page.locator(".card")).to_have_count(6)
+        page_height = "document.documentElement.scrollHeight"
+        lowest = "Math.max(...[...document.querySelectorAll('.panel')].map(e => e.getBoundingClientRect().bottom))"
+        for width, height in ((1280, 640), (1366, 700), (1000, 1100), (1920, 1000), (3840, 2000)):
+            self.page.set_viewport_size({"width": width, "height": height})
+            expect(self.page.locator("body.fit")).to_have_count(1)
+            self.assertLessEqual(self.page.evaluate(page_height), height)
+            self.assertLessEqual(self.page.evaluate(lowest), height)
+            for panel in self.page.locator(".panel").all():
+                self.assertGreater(panel.bounding_box()["height"], 100)
+        self.page.set_viewport_size({"width": 1366, "height": 700})
+        self.page.get_by_role("button", name="Long Page").click()
+        self.assertGreater(self.page.evaluate(page_height), 700)
+        self.page.reload()                                                               # the choice is remembered
+        self.page.get_by_role("button", name="Fit to Screen").click()
+        self.assertLessEqual(self.page.evaluate(page_height), 700)
+        self.page.set_viewport_size({"width": 390, "height": 844})                       # a phone scrolls
+        expect(self.page.locator("body.fit")).to_have_count(0)
+        expect(self.page.locator("#fit")).to_be_hidden()
+        self.assertEqual(self.js_errors, [])
+
     def test_calendar_item_survives_a_reload(self):
         self._open_console()                                           # the calendar starts turned off
         self.page.get_by_role("button", name="Setup").click()
