@@ -62,6 +62,7 @@
     <a href="#p-health">{{ icon('nodes') }}<span>Health</span></a>
     <a href="#p-activity">{{ icon('chart') }}<span>Analytics</span></a>
     <a href="#p-clients">{{ icon('users') }}<span>Clients</span></a>
+    <a href="#p-map">{{ icon('globe') }}<span>World Map</span></a>
     <a href="/report" target="_blank">{{ icon('file') }}<span>Reports</span></a>
     <button id="settings">{{ icon('gear') }}<span>Settings</span></button>
     <div class="side-foot">v{{ app_version }}<br>Ronald Goodchild<br>© 2026 REGTeches</div>
@@ -82,6 +83,13 @@
         <section class="panel" id="p-subnets"><h2>{{ icon('nodes') }}<span>Subnet Utilization</span></h2><div id="subnets"></div></section>
     </div>
 
+    <section class="panel" id="p-map"><h2>{{ icon('globe') }}<span>Where Your Network Connects</span><small id="mapNow"></small></h2>
+        <div id="mapOff" hidden></div>
+        <div class="world" id="mapBody" hidden>
+            <div><div class="map-box" id="mapBox"><canvas id="worldMap" role="img" aria-label="World map of the countries in the list beside it"></canvas><i id="pulse" hidden></i></div><div class="hint" id="mapRoute" hidden></div><div class="hint" id="mapNote"></div></div>
+            <div><h3>Countries in the last 24 hours <small class="muted">(number of addresses; click to filter)</small></h3><div class="places" id="mapPlaces"></div><h3>Newest connections</h3><div id="mapRecent" class="scroll"></div></div>
+        </div></section>
+
     <div class="row r3">
         <section class="panel" id="p-dns"><h2>{{ icon('globe') }}<span>DNS Analytics</span></h2>
             <div class="dns"><div id="dnsLeft"></div><div id="dnsTiles" class="tiles"></div><div id="dnsTop"></div></div></section>
@@ -101,5 +109,6 @@
 <dialog id="dlg"><div class="dlg-head"><h2 id="dlgTitle"></h2><button id="dlgClose" aria-label="Close">✕</button></div><div id="dlgBody"></div></dialog>
 
 <script src="{{ url_for('static', filename='js/network.js') }}"></script>
+<script src="{{ url_for('static', filename='js/network_map.js') }}"></script>
 </body>
 </html>

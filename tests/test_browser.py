@@ -398,6 +398,7 @@ class TestDashboardInBrowser(unittest.TestCase):
         self.page.wait_for_url(self.base + "/network")
         expect(self.page.locator(".card")).to_have_count(6)
         expect(self.page.locator("#dnsTop")).to_contain_text("not connected")          # no source, no numbers
+        expect(self.page.locator("#mapOff")).to_contain_text("not connected")
         self.page.get_by_role("button", name="Settings").click()
         self.page.fill('[name="dns"]', "127.0.0.1")
         self.page.fill('[name="nets"]', "Loop = 127.0.0.0/30")

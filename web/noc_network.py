@@ -4,7 +4,7 @@ Three sources, all optional, all read-only. A panel without a source says so; no
   checks    the NOC itself: asks your DNS servers a question every minute, and pings the
             addresses of your networks every 10 minutes to see which ones answer
   router    an OpenWrt / GL.iNet router over SSH, with a key that can run only COMMAND below:
-            the DHCP leases and the counters of dnsmasq
+            the DHCP leases, the counters of dnsmasq and the open connections (for the map)
   adguard   the web API of AdGuard Home: top domains, blocked names, clients, query types
 Settings are in noc_network.json; the numbers over time are in the saved history.
 """
@@ -25,6 +25,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import urlencode, urlsplit
 
+import noc_places
+
 EVERY = 60                  # seconds between two rounds
 SWEEP_EVERY = 600           # looking for devices is slower and changes less
 MAX_HOSTS = 1024            # biggest network that is searched (a /22)
@@ -43,7 +45,8 @@ COMMAND = ("echo ==time; date +%s; echo ==leases; cat /tmp/dhcp.leases; "
            "for i in $(uci -q show dhcp|grep =dhcp$|cut -d. -f2|cut -d= -f1); do "
            "echo $i,$(uci -q get network.$i.ipaddr),$(uci -q get network.$i.netmask),"
            "$(uci -q get dhcp.$i.start),$(uci -q get dhcp.$i.limit),$(uci -q get dhcp.$i.ignore); done; "
-           "echo ==reserved; uci -q show dhcp|grep -c =host$; echo ==end")
+           "echo ==reserved; uci -q show dhcp|grep -c =host$; "
+           "echo ==connections; cat /proc/net/nf_conntrack; echo ==end")
 
 
 # ─── DNS question ────────────────────────────────────────────────────────────
@@ -169,7 +172,9 @@ def parse_router(text):
     except (ValueError, AttributeError):
         metrics = {}
     return {"now": now, "leases": leases, "metrics": metrics, "pools": pools,
-            "reserved": int(first("reserved")) if first("reserved").isdigit() else 0}
+            "reserved": int(first("reserved")) if first("reserved").isdigit() else 0,
+            # None: the router runs the command of an older version
+            "connections": noc_places.parse_connections(parts["connections"]) if "connections" in parts else None}
 
 
 def make_key(path):
@@ -193,8 +198,9 @@ def key_line(public):
 
 def setup_command(public):
     """What the owner runs on the router, once."""
-    return (f"echo '{key_line(public)}' >> /etc/dropbear/authorized_keys"
-            " && chmod 600 /etc/dropbear/authorized_keys && echo Done")
+    keys = "/etc/dropbear/authorized_keys"      # an older line of the NOC goes first, or it would win
+    return (f"touch {keys}; sed -i '/ noc-dashboard$/d' {keys}; echo '{key_line(public)}' >> {keys}"
+            f" && chmod 600 {keys} && echo Done")
 
 
 def ask_router(host, user, key_file, known_hosts):
@@ -209,7 +215,7 @@ def ask_router(host, user, key_file, known_hosts):
         client.connect(name, port=int(port or 22), username=user, key_filename=key_file, timeout=10,
                        banner_timeout=10, auth_timeout=10, look_for_keys=False, allow_agent=False)
         _in, out, _err = client.exec_command(COMMAND, timeout=20)
-        return parse_router(out.read(2_000_000).decode("utf-8", "replace"))
+        return parse_router(out.read(16_000_000).decode("utf-8", "replace"))
     except paramiko.AuthenticationException:
         raise ValueError("The router does not know the key of the NOC yet") from None
     except paramiko.BadHostKeyException:
@@ -304,6 +310,8 @@ def ask_adguard(cfg, get=_adguard_get):
         "sample": len(log), "types": kinds.most_common(),
         "cache_pct": round(100 * sum(bool(q.get("cached")) for q in log) / len(log), 1) if log else None,
         "events": events,
+        "sites": {a["value"]: (q.get("question") or {}).get("name", "") for q in reversed(log)
+                  for a in q.get("answer") or [] if a.get("type") in ("A", "AAAA") and a.get("value")},
     }
 
 
@@ -366,7 +374,15 @@ def clean_config(data, old=None):
         # An empty box keeps the password, but only for the same address and name: it is never sent elsewhere
         if not password and url == before.get("url") and str(ad.get("user") or "").strip() == before.get("user"):
             password = before.get("password", "")
-    return {"dns_servers": servers, "subnets": subnets, "router": {"host": host, "user": user},
+    home = data.get("home")
+    if home:
+        try:
+            home = [round(float(x), 2) for x in home]
+            if len(home) != 2 or not (-90 <= home[0] <= 90 and -180 <= home[1] <= 180):
+                raise ValueError
+        except (TypeError, ValueError):
+            return None, "Home on the map: type latitude and longitude, for example 40.7, -74.0"
+    return {"home": home or None, "dns_servers": servers, "subnets": subnets, "router": {"host": host, "user": user},
             "adguard": {"url": url, "user": str(ad.get("user") or "").strip(),
                         "password": password if url else ""}}, None
 
@@ -395,6 +411,8 @@ class Network:
         self.sources = {}       # name -> {"ok", "error", "updated", "data"}
         self.devices = {}       # ip -> {"name", "ms", "seen", "first"}
         self.swept = 0
+        self.countries = noc_places.CountryList(lambda: os.path.join(self.folder(), "noc_countries.csv.gz"))
+        self.places = noc_places.Places(self.countries)
         self.rates = {}         # DHCP and DNS requests per minute, from the router
         self._counters = None   # last dnsmasq counters: (when, metrics)
         self._wake, self._lock = threading.Event(), threading.RLock()
@@ -432,6 +450,7 @@ class Network:
                     self.sources.pop(name, None)
             if old["router"] != config["router"]:
                 self._counters, self.rates = None, {}
+                self.places = noc_places.Places(self.countries)
 
     def save(self, config):
         tmp = self.path + ".tmp"
@@ -531,6 +550,8 @@ class Network:
         if got.get("router"):
             saved["leases"] = len(got["router"]["leases"])
             saved.update(self.rates)
+            with self._lock:
+                self.places.add(got["router"]["connections"] or [], now)
         if got.get("adguard"):
             saved["ad_queries"] = got["adguard"]["queries"]
             saved["ad_blocked"] = sum(got["adguard"][k] for k in ("blocked", "threats", "adult"))
@@ -604,7 +625,9 @@ class Network:
                 "router": {"host": config["router"]["host"], "reserved": router["reserved"],
                            "leases": len(router["leases"])} if router else None,
                 "rates": {k: round(v, 2) for k, v in self.rates.items()},
-                "adguard": data("adguard"),
+                "adguard": {k: v for k, v in data("adguard").items() if k != "sites"} if data("adguard") else None,
+                "map": {**self.places.view((data("adguard") or {}).get("sites")), "home": config["home"],
+                        "connected": bool(router and router["connections"] is not None)},
                 "subnets": self._subnets(router),
                 "devices": self._devices(router, nodes),
                 "swept": int(self.swept) or None,
