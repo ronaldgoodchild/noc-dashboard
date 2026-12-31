@@ -86,7 +86,7 @@
     <section class="panel" id="p-map"><h2>{{ icon('globe') }}<span>Where Your Network Connects</span><small id="mapNow"></small></h2>
         <div class="world">
             <div><div class="map-box" id="mapBox"><canvas id="worldMap" role="img" aria-label="World map of the countries in the list beside it"></canvas><i id="pulse" hidden></i></div><div class="hint" id="mapRoute" hidden></div><div class="hint" id="mapNote"></div></div>
-            <div><div id="mapOff" hidden></div><div id="mapSide" hidden><h3>Countries in the last 24 hours <small class="muted">(number of addresses; click to filter)</small></h3><div class="places" id="mapPlaces"></div><h3>Newest connections</h3><div id="mapRecent" class="scroll"></div></div></div>
+            <div><div id="mapOff" hidden></div><div id="mapSide" hidden><label class="hint"><input type="checkbox" id="mapVpn"> Hide the background checks of VPNs (Tailscale, ZeroTier, calls)</label><h3>Countries in the last 24 hours <small class="muted">(number of addresses; click to filter)</small></h3><div class="places" id="mapPlaces"></div><h3>Newest connections</h3><div id="mapRecent" class="scroll"></div></div></div>
         </div></section>
 
     <div class="row r3">

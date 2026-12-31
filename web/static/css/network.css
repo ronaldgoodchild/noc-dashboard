@@ -130,14 +130,17 @@ td:last-child, th:last-child { padding-right:0; }
 .over .bar { grid-column:1/-1; height:6px; }
 
 .panel h2 #mapNow { margin-left:auto; text-align:right; }
-.world { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:18px; }
+.world { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:18px; }
 .map-box { position:relative; overflow:hidden; } .map-box canvas { display:block; width:100%; }
 #pulse { position:absolute; width:12px; height:12px; margin:-6px; border-radius:50%; border:2px solid var(--green); pointer-events:none; animation:pulse 2s ease-out infinite; }
 @keyframes pulse { to { transform:scale(3.500); opacity:0; } }
 .places { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; max-height:86px; overflow:auto; }
 .place { border:1px solid var(--line); border-radius:12px; background:#0a1c33; padding:1px 9px; font-size:11.500px; }
 .place b { color:var(--cyan); } .place.on { border-color:#ffd166; } .place:first-child b { color:var(--green); }
-#mapRecent .link { max-width:200px; overflow:hidden; text-overflow:ellipsis; display:block; }
+#mapSide .hint { display:block; margin-bottom:6px; }
+#mapRecent table { table-layout:fixed; } #mapRecent td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#mapRecent th:first-child { width:19%; } #mapRecent th:last-child { width:17%; }
+#mapRecent .link { max-width:100%; overflow:hidden; text-overflow:ellipsis; display:block; }
 
 .note { background:#4a1119; border:1px solid var(--red); border-radius:8px; padding:8px 12px; }
 dialog { margin:auto; width:min(760px,94vw); max-height:88vh; color:var(--text); background:#071728; border:1px solid #1d4f7d; border-radius:12px; padding:0; box-shadow:0 20px 60px #000c; }

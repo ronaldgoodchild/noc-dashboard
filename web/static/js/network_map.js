@@ -20,6 +20,7 @@ const MIDDLE = Object.fromEntries((
 ).split(' ').map(t => [t.slice(0, 2), t.slice(2).split(',').map(Number)]));
 
 const TOP = 80, BOTTOM = -57, STEP = 2;                 // the part of the world that is drawn, and degrees per dot
+let vpn = localStorage.getItem('mapVpn') !== 'off';              // show the checks of Tailscale and other VPNs too
 let land = null, landError = false, spots = [], chosen = null, route = null;
 let names = null;
 try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch { /* old browser: the code is shown */ }
@@ -32,7 +33,11 @@ async function loadLand() {
     const r = await fetch(MAP_URL, { integrity: MAP_SUM });
     const topo = await r.json(), { scale, translate } = topo.transform;
     const arcs = topo.arcs.map(arc => { let x = 0, y = 0; return arc.map(([dx, dy]) => [(x += dx) * scale[0] + translate[0], (y += dy) * scale[1] + translate[1]]); });
-    const ring = list => list.flatMap(i => i < 0 ? [...arcs[~i]].reverse() : arcs[i]);
+    // Russia and Fiji cross the edge of the map: go on past 180 degrees instead of jumping to the other side
+    const ring = list => { let turn = 0, last = null; return list.flatMap(i => i < 0 ? [...arcs[~i]].reverse() : arcs[i]).map(([x, y]) => {
+        if (last !== null && Math.abs(x - last) > 180) turn += x < last ? 360 : -360;
+        last = x; return [x + turn, y];
+    }); };
     const inside = ([px, py], points) => {
         let hit = false;
         for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
@@ -45,7 +50,8 @@ async function loadLand() {
         const rings = poly.map(ring), xs = rings[0].map(p => p[0]), ys = rings[0].map(p => p[1]);
         return { n, rings, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
     }));
-    const which = p => (shapes.find(s => p[0] >= s.x0 && p[0] <= s.x1 && p[1] >= s.y0 && p[1] <= s.y1 && s.rings.filter(r => inside(p, r)).length % 2) || { n: -1 }).n;
+    const at = p => (shapes.find(s => p[0] >= s.x0 && p[0] <= s.x1 && p[1] >= s.y0 && p[1] <= s.y1 && s.rings.filter(r => inside(p, r)).length % 2) || { n: -1 }).n;
+    const which = ([x, y]) => Math.max(at([x, y]), at([x + 360, y]), at([x - 360, y]));
     const dots = [];
     for (let lat = TOP - 1; lat > BOTTOM; lat -= STEP) for (let lon = -179; lon < 180; lon += STEP) { const n = which([lon, lat]); if (n >= 0) dots.push([lon, lat, n]); }
     land = { dots, of: Object.fromEntries(Object.entries(MIDDLE).map(([code, [lat, lon]]) => [code, which([lon, lat])])) };
@@ -58,7 +64,7 @@ function drawMap() {
     canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + 'px';
     const c = canvas.getContext('2d'), at = (lat, lon) => [(lon + 180) / 360 * w, (TOP - lat) / (TOP - BOTTOM) * h];
     c.scale(ratio, ratio);
-    const places = m.places.filter(p => MIDDLE[p.country]), newest = places[0], home = m.home && at(...m.home);
+    const places = (vpn ? m.places : m.browsing).filter(p => MIDDLE[p.country]), newest = places[0], home = m.home && at(...m.home);
     const lit = new Set(land ? places.map(p => land.of[p.country]).filter(n => n >= 0) : []), hot = land && newest ? land.of[newest.country] : -1;
     const size = Math.max(1, w / 360 * STEP * 0.36);
     for (const [lon, lat, n] of land ? land.dots : []) {
@@ -94,7 +100,7 @@ function drawMap() {
 const deviceName = ip => { const d = D.devices.find(x => x.ip === ip); return d && label(d) !== 'no name' ? label(d) : ip.includes(':') ? 'IPv6 device' : ip; };
 
 function renderMap() {
-    const m = D.map, places = m.places, ready = m.connected && m.list;
+    const m = D.map, places = vpn ? m.places : m.browsing, ready = m.connected && m.list;
     $('mapSide').hidden = !m.total; $('mapOff').hidden = ready && !!m.total;
     $('mapOff').innerHTML = !m.connected ? (D.router ? off('Connections', 'The router still has the command of an older version. Run the new one from the settings.') : need('Connections', 'router'))
         : !m.list ? `<div class="off"><b>One thing is missing: the list of countries</b><span>It stays on the NOC, so your addresses are not sent to a look-up service. About 5 MB from <a href="https://db-ip.com/db/download/ip-to-country-lite" target="_blank" rel="noopener">db-ip.com</a>, free under the CC BY 4.0 licence.</span><button type="button" id="getList">⬇️ Download the list</button><span id="listMsg"></span></div>`
@@ -104,10 +110,11 @@ function renderMap() {
     $('mapNote').innerHTML = (landError ? 'The outline of the map could not be loaded from the jsDelivr CDN. ' : '')
         + (!m.total ? '' : 'Where the server is, not who owns it: big sites often answer from a nearby country, and a VPN shows only its own exit.')
         + (m.list ? ` Countries: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>, saved ${esc(m.list)}. <button type="button" class="link" id="getList">Update</button> <span id="listMsg"></span>` : '');
+    $('mapVpn').checked = !vpn;
     $('mapPlaces').innerHTML = places.slice(0, 40).map(p => `<button type="button" class="place${p.country === chosen ? ' on' : ''}" data-country="${esc(p.country)}" title="${p.devices} device${p.devices === 1 ? '' : 's'}, ${p.addresses} address${p.addresses === 1 ? '' : 'es'}">${esc(countryName(p.country))} <b>${p.addresses}</b></button>`).join('');
-    const rows = m.recent.filter(r => !chosen || r.country === chosen).slice(0, 9);
+    const rows = m.recent.filter(r => (vpn || !r.vpn) && (!chosen || r.country === chosen)).slice(0, 9);
     $('mapRecent').innerHTML = `<table><tr><th>When</th><th>Device</th><th>To</th><th>Country</th><th>For</th></tr>${rows.map(r =>
-        `<tr><td>${ago(r.began)}</td><td title="${esc(r.device)}">${esc(deviceName(r.device))}</td><td title="${esc(r.ip)}"><button type="button" class="link" data-route="${esc(r.ip)}" title="Show the way to ${esc(r.ip)}">${esc(r.site || r.ip)}</button></td><td>${esc(countryName(r.country))}</td><td>${r.in ? tag('from outside', 'warn') : esc(SERVICES[r.port] || (r.port ? 'port ' + r.port : '—'))}</td></tr>`).join('')
+        `<tr><td>${ago(r.began)}</td><td title="${esc(r.device)}">${esc(deviceName(r.device))}</td><td title="${esc(r.ip)}"><button type="button" class="link" data-route="${esc(r.ip)}" title="Show the way to ${esc(r.ip)}">${esc(r.site || r.ip)}</button></td><td title="${esc(countryName(r.country))}">${esc(countryName(r.country))}</td><td>${r.in ? tag('from outside', 'warn') : esc(SERVICES[r.port] || (r.port ? 'port ' + r.port : '—'))}</td></tr>`).join('')
         || '<tr><td colspan="5">Nothing among the newest connections.</td></tr>'}</table>`;
     drawMap();
 }
@@ -126,6 +133,7 @@ async function showRoute(ip) {
     drawMap();
 }
 
+$('mapVpn').onchange = e => { vpn = !e.target.checked; localStorage.setItem('mapVpn', vpn ? 'on' : 'off'); chosen = null; renderMap(); };
 $('p-map').addEventListener('click', async e => {
     const place = e.target.closest('[data-country]'), way = e.target.closest('[data-route]');
     if (place) { chosen = chosen === place.dataset.country ? null : place.dataset.country; renderMap(); }
