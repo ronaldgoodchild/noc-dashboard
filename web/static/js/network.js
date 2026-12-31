@@ -139,8 +139,8 @@ const endTag = {        // the newest value in a small box at the end of each li
 function draw(id, labels, sets, legend, extra = {}) {
     if (!window.Chart) return false;
     const datasets = sets.map(s => ({
-        label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.color + '2e', yAxisID: s.axis || 'y',
-        fill: true, borderWidth: 2, pointRadius: 0, pointHitRadius: 10, tension: 0.35, spanGaps: false,
+        label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.color + '42', yAxisID: s.axis || 'y',
+        fill: true, borderWidth: 2.5, pointRadius: 0, pointHitRadius: 10, tension: 0.35, spanGaps: false,
     }));
     const old = charts[id];
     if (old && old.textSize === size && old.data.datasets.map(s => s.label).join() === sets.map(s => s.label).join()) {
@@ -150,7 +150,7 @@ function draw(id, labels, sets, legend, extra = {}) {
         return true;
     }
     if (old) old.destroy();
-    const font = { size: Math.round(11 * size) }, ticks = { color: '#a9bdd2', font }, grid = { color: '#12304d88' };
+    const font = { size: Math.round(11 * size) }, ticks = { color: '#cfe0f0', font }, grid = { color: '#12304d88' };
     const scales = { x: { ticks: { ...ticks, maxTicksLimit: 9, maxRotation: 0, autoSkipPadding: 14 }, grid }, y: { beginAtZero: true, ticks: { ...ticks, maxTicksLimit: 6 }, grid, ...extra.y } };
     if (sets.some(s => s.axis === 'y1')) scales.y1 = { position: 'right', beginAtZero: true, ticks: { ...ticks, maxTicksLimit: 6, precision: 0 }, grid: { display: false } };
     charts[id] = new Chart($(id), {

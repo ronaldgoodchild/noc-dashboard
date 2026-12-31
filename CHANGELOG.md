@@ -3,7 +3,7 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
-- Web **5.25.0**: the Network page **fits on one screen**. The tiles share the window, text and graphs grow or shrink with it (from a small laptop to a 4K wall screen), and long lists scroll inside their own tile. **Long Page** in the sidebar brings the scrolling page back; every browser remembers its choice. Phones and small windows scroll as before.
+- Web **5.25.0**: the Network page **fits on one screen**. The tiles share the window, text and graphs grow or shrink with it (from a small laptop to a 4K wall screen), and long lists scroll inside their own tile. **Long Page** in the sidebar brings the scrolling page back; every browser remembers its choice. Phones and small windows scroll as before. Brighter text, a colour for every tile, and the world map as the eye-catcher.
 - Web **5.24.2**: the world map after the first day with a real router:
   - no more row of dots across the Arctic Ocean, a smaller map, and a connection list that fits;
   - a switch that hides the background checks of Tailscale, ZeroTier and calls, which reach servers all over the world and are not places you visit;

@@ -68,7 +68,7 @@ function drawMap() {
     const lit = new Set(land ? places.map(p => land.of[p.country]).filter(n => n >= 0) : []), hot = land && newest ? land.of[newest.country] : -1;
     const size = Math.max(1, w / 360 * STEP * 0.36);
     for (const [lon, lat, n] of land ? land.dots : []) {
-        c.fillStyle = n === hot ? '#22e39a' : lit.has(n) ? '#4db8ff' : '#356c9e';
+        c.fillStyle = n === hot ? '#22e39a' : lit.has(n) ? '#6cc6ff' : '#3f7db5';
         c.beginPath(); c.arc(...at(lat, lon), size, 0, 7); c.fill();
     }
     const curve = (a, b, color, width, dash = []) => {
@@ -79,7 +79,7 @@ function drawMap() {
     spots = places.map(p => ({ ...p, xy: at(...MIDDLE[p.country]) }));
     for (const s of [...spots].reverse()) {                          // the newest is drawn last, on top
         const first = s.country === newest.country, picked = s.country === chosen, hours = (Date.now() / 1000 - s.began) / 3600;
-        const color = first ? '#22e39a' : picked ? '#ffd166' : '#22d3ee', fade = first || picked ? 1 : Math.max(0.25, 0.85 - hours / 30);
+        const color = first ? '#22e39a' : picked ? '#ffd166' : '#3fe0ff', fade = first || picked ? 1 : Math.max(0.25, 0.85 - hours / 30);
         c.globalAlpha = fade;
         if (first || picked) { c.shadowColor = color; c.shadowBlur = 10; }
         if (home) curve(home, s.xy, color, first || picked ? 2 : 1);
