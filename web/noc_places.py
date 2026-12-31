@@ -23,6 +23,8 @@ LIST_URL = "https://download.db-ip.com/free/dbip-country-lite-{}.csv.gz"
 MAX_LIST = 40 * 1024 * 1024         # bytes, packed; the real one is about 5 MB
 KEEP = 86400                        # seconds a connection stays on the map
 MAX_KEPT = 20000
+VPN_PORTS = {3478, 9993, 41641}     # speed and address checks of Tailscale, ZeroTier and calls, not places people visit
+EVERYWHERE = {"1.1.1.1", "1.0.0.1"}     # Cloudflare DNS: listed in Australia, answers from the nearest city
 QUIET = 600                         # the same connection after this silence counts as a new one
 
 
@@ -146,7 +148,9 @@ def parse_connections(lines):
                 six.append((a, b, port))
         elif a.is_private and _outside(b):
             found.append((str(a), str(b), port, False))
-        elif _outside(a) and back and back.is_private:      # a port that is open to the internet
+        # A port that is open to the internet: the router hands it to a device, so another address answers.
+        # The router's own tries to reach a private address (Tailscale does that) are answered by that address itself.
+        elif _outside(a) and back and back.is_private and back != b:
             found.append((str(back), str(a), port, True))
     if six:
         # Every device has a public IPv6 address: the network most connections start from is home
@@ -177,20 +181,22 @@ class Places:
             self.kept = dict(newest)
 
     def view(self, sites=None, limit=300):
-        sites, by_country, rows = sites or {}, {}, []
+        sites, by_country, rows = sites or {}, {False: {}, True: {}}, []
         for (device, outside), c in self.kept.items():
-            code = self.countries.find(outside)
+            code = "" if outside in EVERYWHERE else self.countries.find(outside)
+            vpn = c["port"] in VPN_PORTS
             rows.append({"device": device, "ip": outside, "site": sites.get(outside, ""), "country": code,
-                         "port": c["port"], "in": c["in"], "began": int(c["began"]), "last": int(c["last"])})
-            if code:
-                p = by_country.setdefault(code, {"country": code, "addresses": set(), "devices": set(), "began": 0, "last": 0})
+                         "port": c["port"], "in": c["in"], "vpn": vpn, "began": int(c["began"]), "last": int(c["last"])})
+            for places in ([by_country[True]] + ([] if vpn else [by_country[False]])) if code else []:
+                p = places.setdefault(code, {"country": code, "addresses": set(), "devices": set(), "began": 0, "last": 0})
                 p["addresses"].add(outside)
                 p["devices"].add(device)
                 p["began"], p["last"] = max(p["began"], int(c["began"])), max(p["last"], int(c["last"]))
-        places = [{**p, "addresses": len(p["addresses"]), "devices": len(p["devices"])} for p in by_country.values()]
+        every, browsing = (sorted(({**p, "addresses": len(p["addresses"]), "devices": len(p["devices"])} for p in x.values()),
+                                  key=lambda p: -p["began"]) for x in (by_country[True], by_country[False]))
         return {"list": self.countries.date(), "total": len(rows),
                 "unknown": len({r["ip"] for r in rows if not r["country"]}),
-                "places": sorted(places, key=lambda p: -p["began"]),
+                "places": every, "browsing": browsing,
                 "recent": sorted(rows, key=lambda r: -r["began"])[:limit]}
 
 

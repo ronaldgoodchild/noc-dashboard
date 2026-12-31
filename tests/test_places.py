@@ -69,6 +69,7 @@ class TestConnections(unittest.TestCase):
                  flow("192.168.1.5", "192.168.1.1", 53), flow("192.168.1.5", "239.255.255.250", 1900),
                  flow("192.168.1.5", "100.100.1.1", 41641),              # Tailscale's own range is not an outside place
                  flow("8.8.8.8", "203.0.113.7", 8443, back="192.168.1.9"),
+                 flow("203.0.113.7", "192.168.56.1", 41641),             # the router itself (Tailscale), not a visitor
                  "ipv4 2 icmp 1 29 src=192.168.1.5 dst=1.0.0.1 type=8 code=0 id=1 src=1.0.0.1 dst=203.0.113.7 type=0",
                  six.format(home + "10", "2001:4860::1"), six.format(home + "11", "2a00::1"), six.format("2a00::9", home + "10"),
                  "", "garbage", "src=x dst=y", "ipv4 src=192.168.1.5"]
@@ -85,15 +86,21 @@ class TestConnections(unittest.TestCase):
 
     def test_the_day_on_the_map(self):
         countries = noc_places.CountryList(lambda: "")
-        countries.find = lambda ip: {"8.8.8.8": "US", "1.0.0.1": "AU"}.get(ip, "")
+        countries.find = lambda ip: {"8.8.8.8": "US", "1.0.0.9": "AU"}.get(ip, "")
         places = noc_places.Places(countries)
-        us, au, other = ("a", "8.8.8.8", 443, False), ("b", "1.0.0.1", 80, False), ("b", "9.9.9.9", 80, False)
+        us, au, other = ("a", "8.8.8.8", 443, False), ("b", "1.0.0.9", 80, False), ("b", "9.9.9.9", 80, False)
         places.add([us, other], 1000)
         places.add([us, au], 1060)
         places.add([us], 1120)
-        view = places.view({"1.0.0.1": "example.com"})
+        view = places.view({"1.0.0.9": "example.com"})
         self.assertEqual([p["country"] for p in view["places"]], ["AU", "US"])      # the newest first
         self.assertEqual((view["recent"][0]["site"], view["unknown"], view["total"]), ("example.com", 1, 3))
+        places.add([("a", "1.1.1.1", 443, False), ("c", "8.8.8.8", 3478, False)], 1120)
+        view = places.view()
+        self.assertEqual([p["country"] for p in view["places"]], ["US", "AU"])
+        self.assertEqual([(p["country"], p["devices"]) for p in view["browsing"]], [("AU", 1), ("US", 1)])   # without the VPN check
+        places.kept.pop(("c", "8.8.8.8"))
+        view = places.view()
         self.assertEqual(view["places"][1]["began"], 1000)                          # still the same connection
         places.add([us], 1120 + noc_places.QUIET)
         self.assertEqual(places.view()["places"][0]["country"], "US")               # back after a silence: new

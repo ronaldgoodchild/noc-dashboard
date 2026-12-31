@@ -3,6 +3,10 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **5.24.2**: the world map after the first day with a real router:
+  - no more row of dots across the Arctic Ocean, a smaller map, and a connection list that fits;
+  - a switch that hides the background checks of Tailscale, ZeroTier and calls, which reach servers all over the world and are not places you visit;
+  - the router's own tries to reach a private address were wrongly marked "from outside"; Cloudflare's 1.1.1.1 is no longer drawn in Australia.
 - Web **5.24.1**: the world map is always visible. Before, the panel showed no map until the router and the country list were both connected; now it shows what is still missing beside the map.
   - **After an update, browsers now load the new scripts at once.** Behind Cloudflare they could keep the old ones for 4 hours, which left parts of a page empty.
 - Web **5.24.0**: a **world map** on the Network page: the countries your network connected to in the last 24 hours, with lines from home and the newest one highlighted, and a list of which device connected where. Click a country to filter, or an address to draw the way to it (traceroute).
