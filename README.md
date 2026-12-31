@@ -7,7 +7,7 @@ A free, self-hosted **Network Operations Center** for home labs and small IT sho
 | Edition | Folder | Stack | Best for |
 |---------|--------|-------|----------|
 | **Desktop** (v3.1.0) | [`desktop/`](desktop/) | The web edition in its own Windows window | A wall-display PC or your admin workstation |
-| **Web** (v5.22.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
+| **Web** (v5.23.0) | [`web/`](web/) | Python + Flask, any OS | Always-on box (NAS, mini-PC), view from any browser |
 | **Portable** (v1.1.0, web 5.22.0) | [`portable/`](portable/) | One Windows EXE: the web edition + a small control window | Try it in a minute, or run a NOC on any PC and open it from your phone |
 
 Plus light **agents** in [`web/`](web/) that report CPU / RAM / disks / processes from any Windows or Linux PC.
@@ -58,6 +58,7 @@ The EXE is unsigned, so Windows SmartScreen or your antivirus may warn about it.
 - Multi-protocol server cards: SMB, RDP, SSH, FTP/FTPS, Telnet, HTTP/HTTPS, Plex, custom ports
 - Open network shares, map drives, and start Remote Desktop, SSH, Telnet or FTP with one click; alarm sound when a server goes down (desktop)
 - **Overview page** (web): online / offline, average CPU and RAM, storage, response times and internet speed, with graphs over time
+- **Network page** (web): DHCP leases, DNS, DNS filtering, service health and devices on one screen, from the NOC's own checks, an OpenWrt / GL.iNet router (read-only key) and AdGuard Home
 - **Saved history** (web): uptime by group, outages and average load for the last 30 days, kept through restarts
 - **Low-disk and high-load alerts** (web) on your phone, by email, Discord or Slack, with limits you choose
 - **Pop-up alert** in the browser for outages, nearly full disks and busy servers, and a red "Needs attention" list on the console (web)

@@ -47,13 +47,14 @@ from flask import (Flask, render_template, request, jsonify, session,
 from markupsafe import Markup
 
 import noc_checks
+import noc_network
 import noc_users
 import noc_windows
 from noc_history import RANGES as HISTORY_RANGES, History
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-APP_VERSION = "5.22.0"
+APP_VERSION = "5.23.0"
 APP_AUTHOR  = "Ronald Goodchild"
 
 _SCRIPT_DIR     = os.path.dirname(os.path.abspath(__file__))
@@ -68,6 +69,7 @@ CALENDAR_FILE   = os.path.join(DATA_DIR, "noc_calendar.json")
 CAMERAS_FILE    = os.path.join(DATA_DIR, "noc_cameras.json")
 USERS_FILE      = os.path.join(DATA_DIR, "noc_users.json")
 MAINT_FILE      = os.path.join(DATA_DIR, "noc_maintenance.json")
+NETWORK_FILE    = os.path.join(DATA_DIR, "noc_network.json")
 LOG_FILE        = os.path.join(DATA_DIR, "noc_events.log")
 STATUS_FILE = os.path.join(DATA_DIR, "noc_status.json")
 try:
@@ -434,6 +436,7 @@ def _data_files():
         (SPEEDTEST_FILE, _is_object),
         (MAINT_FILE, _is_object),
         (USERS_FILE, noc_users.valid_file),
+        (NETWORK_FILE, _is_object),
     )}
 
 
@@ -540,6 +543,8 @@ def _reload_data(names):
         _load_speedtest_history()
     if os.path.basename(MAINT_FILE) in names:
         _load_maintenance()
+    if os.path.basename(NETWORK_FILE) in names:
+        network.load()
     if os.path.basename(SETTINGS_FILE) in names:
         new = _load_app_settings()
         _cfg.update(new)
@@ -2945,6 +2950,79 @@ def api_overview():
     })
 
 
+# ─── Network page (DHCP, DNS, filtering, devices) ────────────────────────────
+# For administrators only: it shows which websites and devices are used at home.
+
+network = noc_network.Network(lambda: DATA_DIR, lambda: saved_history, ping_host, log_event)
+SIGN_IN_WORDS = ("Failed login attempt", "Sign-in locked", "Login password changed", "with a backup code")
+
+
+def _sign_in_events():
+    """Failed and unusual sign-ins to the NOC itself: the security events it knows without a DNS filter."""
+    return [{"time": e["ts"], "event": e["msg"], "severity": "High" if "locked" in e["msg"] else "Medium"}
+            for e in list(event_log) if any(w in e["msg"] for w in SIGN_IN_WORDS)][::-1]
+
+
+@app.route("/network")
+@login_required
+def network_page():
+    """DHCP, DNS, DNS filtering and the devices of the network on one screen."""
+    return render_template("network.html", app_version=APP_VERSION, user_name=g.user["name"])
+
+
+@app.route("/api/network")
+@login_required
+def api_network():
+    known = {}          # the machine itself first, then a service on it (its address has a port)
+    for n in sorted(list(nodes), key=lambda n: ":" in str(n.get("ip", ""))):
+        known.setdefault(str(n.get("ip", "")).split(":")[0], n.get("name") or n.get("ip", ""))
+    data = network.view(known)
+    ov = _compute_overview()
+    data["servers"] = {k: ov[k] for k in ("online", "offline", "maintenance", "total")}
+    data["problems"] = _current_problems()
+    data["sign_ins"] = _sign_in_events()[:20]
+    data["day"] = saved_history.net_day() if saved_history else {}
+    return jsonify(data)
+
+
+@app.route("/api/network/history")
+@login_required
+def api_network_history():
+    name = request.args.get("range", "24h")
+    if name not in HISTORY_RANGES:
+        return jsonify({"error": "range must be one of " + ", ".join(HISTORY_RANGES)}), 400
+    if not saved_history:
+        return jsonify({"error": "No history yet"}), 503
+    return jsonify(saved_history.net_view(name))
+
+
+@app.route("/api/network/setup", methods=["GET", "POST"])
+@login_required
+def api_network_setup():
+    """Read or change where the Network page gets its numbers."""
+    if request.method == "POST":
+        config, problem = noc_network.clean_config(request.get_json(silent=True), network.config)
+        if problem:
+            return jsonify({"error": problem}), 400
+        try:
+            if config["router"]["host"]:
+                noc_network.make_key(network.key_file)
+            network.save(config)
+        except ImportError:
+            return jsonify({"error": "The router connection needs paramiko: pip install paramiko"}), 400
+        except (OSError, ValueError) as e:
+            return jsonify({"error": f"Not saved: {e}"}), 500
+        log_event("Network page settings saved", "INFO")
+    config = network.public_config()
+    config["suggest"] = noc_network.suggest(n.get("ip", "") for n in nodes)
+    if config["router"]["host"] and os.path.exists(network.key_file):
+        try:
+            config["router"]["command"] = noc_network.setup_command(noc_network.make_key(network.key_file))
+        except (ImportError, OSError, ValueError) as e:
+            config["router"]["key_error"] = f"The key of the NOC cannot be read: {e}"
+    return jsonify(config)
+
+
 @app.route("/api/history")
 @login_required
 def api_history():
@@ -4273,6 +4351,9 @@ def main(options=None):
     # Start scanner in background thread
     scanner = threading.Thread(target=scan_loop, daemon=True)
     scanner.start()
+
+    network.load()
+    threading.Thread(target=network.loop, daemon=True).start()
 
     if _ip_setting("share_scan_hosts"):
         threading.Thread(target=share_scan_loop, daemon=True).start()

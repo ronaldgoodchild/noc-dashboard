@@ -23,7 +23,7 @@ class WebCliTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.script = self.root / "noc_web.py"
         shutil.copyfile(APP, self.script)
-        for name in ("noc_checks.py", "noc_users.py", "noc_windows.py", "noc_history.py"):
+        for name in ("noc_checks.py", "noc_network.py", "noc_users.py", "noc_windows.py", "noc_history.py"):
             shutil.copyfile(APP.with_name(name), self.root / name)
         # Synthetic credentials prevent import-time first-run generation. No user
         # settings or monitoring targets are loaded by these tests.
@@ -78,7 +78,7 @@ class WebCliTests(unittest.TestCase):
                 patch.object(self.globals["threading"], "Thread") as scanner, \
                 patch.object(self.globals["app"], "run") as run:
             self.module["main"](args)
-            scanner.return_value.start.assert_called_once()
+            self.assertEqual(scanner.return_value.start.call_count, 2)     # the scanner and the Network page
             run.assert_called_once_with(host="127.0.0.1", port=9000, debug=False, threaded=True)
         self.assertEqual(settings.read_bytes(), before)
 
@@ -92,7 +92,7 @@ class WebCliTests(unittest.TestCase):
                 self.assertIn("--host", result.stdout)
                 self.assertIn("--port", result.stdout)
             self.assertEqual({p.name for p in self.root.iterdir()} - {"__pycache__"},
-                             {"noc_web.py", "noc_checks.py", "noc_users.py", "noc_windows.py", "noc_history.py"})
+                             {"noc_web.py", "noc_checks.py", "noc_network.py", "noc_users.py", "noc_windows.py", "noc_history.py"})
 
 
 if __name__ == "__main__":

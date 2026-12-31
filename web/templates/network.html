@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌐 REGTeches NOC — Network</title>
+<link rel="icon" type="image/png" sizes="48x48" href="{{ url_for('static', filename='img/griffin-48.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='img/griffin-180.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/network.css') }}">
+<!-- Chart.js is loaded from a CDN (pinned version + integrity hash). Without internet the numbers still work. -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"
+        integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4"
+        crossorigin="anonymous"></script>
+</head>
+<body>
+{% macro icon(name) %}<svg class="ic" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{% endmacro %}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="5" rx="1"/><rect x="3" y="10" width="18" height="5" rx="1"/><rect x="3" y="17" width="18" height="4" rx="1"/><path d="M7 5.5h.01M7 12.5h.01M7 19h.01M11 5.5h7M11 12.5h7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18M5 7h14M5 17h14"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-nodes" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20v-7M10 20V9M16 20v-9M21 20V4"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 20h18M4 15l5-5 4 3 7-8M15 5h5v5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 5a3.5 3.5 0 010 6.500M18 14.500c2.500.8 4 2.500 4 5.500"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.800 2.800M16.200 16.200L19 19M19 5l-2.800 2.800M7.800 16.200L5 19"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M5 17h14l-2-3V10a5 5 0 00-10 0v4zM10 20h4"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 115 0c0 1.700-2.500 2-2.500 4M12 17h.01"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 4-7 8-7s8 2 8 7"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1116 0M12 15l4-5"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-block" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.600 5.600l12.800 12.800"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></symbol>
+</svg>
+
+<header class="top">
+    <a class="brand" href="/" title="Back to the Overview">
+        <img src="{{ url_for('static', filename='img/griffin-logo.png') }}" alt="REGTeches griffin logo" width="32" height="38">
+        <h1>REGTeches Network Services</h1>
+    </a>
+    <span class="tagline">DHCP, DNS, Security &amp; Health</span>
+    <div class="search">
+        {{ icon('search') }}<input id="search" type="search" placeholder="Search (IP, MAC, name, domain…)" aria-label="Search devices and domains" autocomplete="off"><kbd>Ctrl + K</kbd>
+        <div class="results" id="results" hidden></div>
+    </div>
+    <button class="tool" id="bell" title="What needs attention" aria-label="What needs attention">{{ icon('bell') }}<i id="bellCount" hidden></i></button>
+    <button class="tool" id="help" title="Where the numbers come from" aria-label="Where the numbers come from">{{ icon('help') }}</button>
+    <details class="me"><summary>{{ icon('user') }}<span>{{ user_name }}</span></summary>
+        <div><a href="/">📈 Overview</a><a href="/console">🖥️ Console</a><a href="/logout">🚪 Logout</a></div></details>
+</header>
+
+<nav class="side" aria-label="Network page">
+    <a class="on" href="#cards">{{ icon('home') }}<span>Dashboard</span></a>
+    <a href="#p-leases">{{ icon('server') }}<span>DHCP</span></a>
+    <a href="#p-dns">{{ icon('globe') }}<span>DNS</span></a>
+    <a href="#p-security">{{ icon('shield') }}<span>Security</span></a>
+    <a href="#p-health">{{ icon('nodes') }}<span>Health</span></a>
+    <a href="#p-activity">{{ icon('chart') }}<span>Analytics</span></a>
+    <a href="#p-clients">{{ icon('users') }}<span>Clients</span></a>
+    <a href="/report" target="_blank">{{ icon('file') }}<span>Reports</span></a>
+    <button id="settings">{{ icon('gear') }}<span>Settings</span></button>
+    <div class="side-foot">v{{ app_version }}<br>Ronald Goodchild<br>© 2026 REGTeches</div>
+</nav>
+
+<main>
+    <div class="note" id="loadError" hidden></div>
+    <section class="cards" id="cards"></section>
+    <div class="sources" id="sources"></div>
+
+    <div class="row r2">
+        <section class="panel" id="p-activity">
+            <h2>{{ icon('trend') }}<span id="activityTitle">DHCP &amp; DNS Activity</span>
+                <select id="range" aria-label="Period"><option value="5h">Last 5 Hours</option><option value="24h">Last 24 Hours</option><option value="7d">Last 7 Days</option><option value="30d">Last 30 Days</option></select></h2>
+            <div class="chart" id="activityBox"><canvas id="chActivity"></canvas></div>
+            <div id="activityOff" hidden></div>
+        </section>
+        <section class="panel" id="p-subnets"><h2>{{ icon('nodes') }}<span>Subnet Utilization</span></h2><div id="subnets"></div></section>
+    </div>
+
+    <div class="row r3">
+        <section class="panel" id="p-dns"><h2>{{ icon('globe') }}<span>DNS Analytics</span></h2>
+            <div class="dns"><div id="dnsLeft"></div><div id="dnsTiles" class="tiles"></div><div id="dnsTop"></div></div></section>
+        <section class="panel" id="p-leases"><h2>{{ icon('server') }}<span id="leaseTitle">DHCP Lease Details</span><button class="link" id="viewAll">View All →</button></h2><div id="leases" class="scroll"></div></section>
+    </div>
+
+    <div class="row r4">
+        <section class="panel" id="p-security"><h2>{{ icon('shield') }}<span>Security / DNS Filtering</span></h2>
+            <div class="sec-top"><div><h3 id="threatTitle">Blocked DNS queries (%)</h3><div class="chart small" id="threatBox"><canvas id="chThreat"></canvas></div><div id="threatOff" hidden></div></div><div class="counts" id="counts"></div></div>
+            <h3>Recent security events</h3><div id="events" class="scroll"></div></section>
+        <section class="panel" id="p-health"><h2>{{ icon('nodes') }}<span>Service Health</span></h2><div id="health"></div></section>
+        <section class="panel" id="p-clients"><h2>{{ icon('users') }}<span>Client Analytics</span></h2>
+            <div class="clients"><div id="topClients"></div><div id="overview"></div></div><div class="totals" id="totals"></div></section>
+    </div>
+</main>
+
+<dialog id="dlg"><div class="dlg-head"><h2 id="dlgTitle"></h2><button id="dlgClose" aria-label="Close">✕</button></div><div id="dlgBody"></div></dialog>
+
+<script src="{{ url_for('static', filename='js/network.js') }}"></script>
+</body>
+</html>

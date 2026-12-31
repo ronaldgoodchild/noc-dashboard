@@ -3,6 +3,12 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **5.23.0**: new **Network page** (🌐 Network, administrators only) with DHCP, DNS, DNS filtering, service health and devices on one dark screen: stat cards with the change since yesterday, graphs for 5 hours to 30 days, search (Ctrl+K) and a list that says where every number comes from. It has three optional, read-only sources, chosen under ⚙️ Settings on the page:
+  - the **NOC itself** (no login): look-up time, DNSSEC and ad blocking of your DNS servers every minute, and which addresses of your networks answer a ping every 10 minutes;
+  - an **OpenWrt or GL.iNet router**: DHCP leases, use of the address pools, DHCP and DNS requests. The NOC makes its own SSH key and shows one command for the router; that key can only read these numbers, and no router password is asked or stored;
+  - **AdGuard Home**: query types, top domains and clients, blocked names, cache hit ratio.
+
+  A panel without a source says "not connected" and what it needs; nothing is made up. New files in the data folder: `noc_network.json` (in backups) and `noc_router_key` (not in backups: after moving to another machine, run the router command again).
 - Web **5.21.0**: **changing the login now works at once and is safer.** Before, a new username or password saved in App Settings was written to the settings file, but sign-in kept checking the old one until the NOC was restarted. Now the change works straight away, the new password is kept only as a hash (`auth_pass_hash`; the plain `auth_pass` is removed), and changing the username or password needs the current password. App Settings no longer sends the password to the browser. A first-run password that was never changed still works as before (and the portable window still shows it); after a change the portable window says to use the password you set.
 - Web **5.20.0**: the REGTeches **griffin logo** replaces the 📡 emoji in the console, Overview and login headers, and is the browser-tab icon (`/favicon.ico` plus 48 px and 180 px icons in `web/static/img/`). Small **site links** under the NOC name (default: REGTeches.com · Software · Weather) tie the NOC to the other REGTeches sites. Change them with the `header_links` setting (a list of `{"label", "url"}`; only http/https links are shown; `[]` hides the row). The links are hidden on phones.
 - README: a narrated **video tour** on YouTube (https://youtu.be/G7gqv_Z9LRM), with a picture that opens it.

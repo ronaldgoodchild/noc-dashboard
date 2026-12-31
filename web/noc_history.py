@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS checks (day INTEGER, ip TEXT, up INTEGER, total INTEG
 CREATE TABLE IF NOT EXISTS outages (id INTEGER PRIMARY KEY, ip TEXT, name TEXT, start REAL, last REAL, open INTEGER);
 CREATE TABLE IF NOT EXISTS alerted (id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS checkins (token TEXT PRIMARY KEY, last REAL, seen INTEGER);
+CREATE TABLE IF NOT EXISTS net (ts INTEGER, key TEXT, total REAL, n INTEGER, PRIMARY KEY (ts, key));
 CREATE INDEX IF NOT EXISTS outages_last ON outages (last);
 """
 
@@ -118,6 +119,7 @@ class History:
             if now - self._pruned > 86400:
                 old = now - KEEP_DAYS * 86400
                 db.execute("DELETE FROM load WHERE ts<?", (old,))
+                db.execute("DELETE FROM net WHERE ts<?", (old,))
                 db.execute("DELETE FROM checks WHERE day<?", (int(old // 86400),))
                 db.execute("DELETE FROM outages WHERE open=0 AND last<?", (old,))
                 self._pruned = now
@@ -172,6 +174,37 @@ class History:
         """The newest outages of one server."""
         return self._run(lambda db: [{"start": s, "end": e, "open": bool(o)} for s, e, o in db.execute(
             "SELECT start, last, open FROM outages WHERE ip=? ORDER BY start DESC LIMIT ?", (ip, limit))], [])
+
+    def record_net(self, values, now=None):
+        """Save numbers of the Network page: {name: value}, averaged per 5 minutes."""
+        ts = int((time.time() if now is None else now) // BUCKET * BUCKET)
+        return self._run(lambda db: db.executemany(
+            "INSERT INTO net VALUES (?,?,?,1) ON CONFLICT (ts, key) DO UPDATE SET total=total+excluded.total, n=n+1",
+            [(ts, key, float(value)) for key, value in values.items()]) and True, False)
+
+    def net_view(self, range_name, now=None):
+        """{name: [average per block]} for the graphs of the Network page; None where nothing was recorded."""
+        now = time.time() if now is None else now
+        span, count = RANGES[range_name]
+        size = span // count
+        start = (int(now) // size + 1) * size - span
+        rows = self._run(lambda db: db.execute(
+            "SELECT (ts-?)/?, key, SUM(total)/SUM(n) FROM net WHERE ts>=? GROUP BY 1, 2", (start, size, start)).fetchall(), [])
+        series = {}
+        for block, key, value in rows:
+            if 0 <= block < count:
+                series.setdefault(key, [None] * count)[block] = round(value, 2)
+        return {"range": range_name, "start": start, "block_seconds": size, "series": series}
+
+    def net_day(self, now=None):
+        """{name: [average of the last 24 hours, average of the hour one day ago]}; None when not recorded."""
+        now = time.time() if now is None else now
+        rows = self._run(lambda db: db.execute(
+            "SELECT key, SUM(CASE WHEN ts>=? THEN total END)/SUM(CASE WHEN ts>=? THEN n END),"
+            " SUM(CASE WHEN ts<? THEN total END)/SUM(CASE WHEN ts<? THEN n END)"
+            " FROM net WHERE ts>=? GROUP BY key",
+            (now - 86400, now - 86400, now - 84600, now - 84600, now - 88200)).fetchall(), [])
+        return {key: [None if v is None else round(v, 2) for v in (day, before)] for key, day, before in rows}
 
     def view(self, range_name, groups, now=None):
         """Blocks for the Overview. groups: {group: [ip, ...]} as configured now."""
