@@ -3,6 +3,8 @@
 Reconstructed from the original development history (March - June 2026).
 
 ## [Unreleased]
+- Web **5.24.1**: the world map is always visible. Before, the panel showed no map until the router and the country list were both connected; now it shows what is still missing beside the map.
+  - **After an update, browsers now load the new scripts at once.** Behind Cloudflare they could keep the old ones for 4 hours, which left parts of a page empty.
 - Web **5.24.0**: a **world map** on the Network page: the countries your network connected to in the last 24 hours, with lines from home and the newest one highlighted, and a list of which device connected where. Click a country to filter, or an address to draw the way to it (traceroute).
   - It uses the open connections of the OpenWrt or GL.iNet router. **Run the router command from ⚙️ Settings again**, also if the router was connected before; it replaces the old line and leaves other keys alone.
   - The country comes from a list on the NOC (DB-IP Lite, about 5 MB, downloaded when you press the button; new file `noc_countries.csv.gz`), so addresses are not sent to a look-up service. Connections stay in memory only.

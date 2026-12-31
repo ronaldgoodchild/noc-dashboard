@@ -130,7 +130,7 @@ td:last-child, th:last-child { padding-right:0; }
 .over .bar { grid-column:1/-1; height:6px; }
 
 .panel h2 #mapNow { margin-left:auto; text-align:right; }
-.world { display:grid; grid-template-columns:minmax(0,1.500fr) minmax(0,1fr); gap:18px; }
+.world { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:18px; }
 .map-box { position:relative; overflow:hidden; } .map-box canvas { display:block; width:100%; }
 #pulse { position:absolute; width:12px; height:12px; margin:-6px; border-radius:50%; border:2px solid var(--green); pointer-events:none; animation:pulse 2s ease-out infinite; }
 @keyframes pulse { to { transform:scale(3.500); opacity:0; } }

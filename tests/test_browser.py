@@ -399,6 +399,8 @@ class TestDashboardInBrowser(unittest.TestCase):
         expect(self.page.locator(".card")).to_have_count(6)
         expect(self.page.locator("#dnsTop")).to_contain_text("not connected")          # no source, no numbers
         expect(self.page.locator("#mapOff")).to_contain_text("not connected")
+        expect(self.page.locator("#worldMap")).to_be_visible()                          # the world, also without connections
+        self.assertGreater(self.page.locator("#worldMap").bounding_box()["height"], 60)
         self.page.get_by_role("button", name="Settings").click()
         self.page.fill('[name="dns"]', "127.0.0.1")
         self.page.fill('[name="nets"]', "Loop = 127.0.0.0/30")

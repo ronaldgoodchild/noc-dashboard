@@ -321,6 +321,10 @@ class TestPages(unittest.TestCase):
         owner = self.client(noc_web.users.get(noc_users.OWNER_ID))
         page = owner.get("/network").get_data(as_text=True)
         self.assertIn("Network Services", page)
+        files = re.findall(r'(?:src|href)="(/static/[^"]+)"', page)
+        self.assertGreater(len(files), 3)
+        for f in files:                                                 # a new version is never mixed with old files
+            self.assertTrue(f.endswith("?v=" + noc_web.APP_VERSION), f)
         self.assertIn('href="/network"', owner.get("/").get_data(as_text=True))
         self.assertEqual(owner.get("/api/network/history?range=x").status_code, 400)
 
