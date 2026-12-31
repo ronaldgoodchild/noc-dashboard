@@ -214,6 +214,15 @@ app.secret_key = SECRET_KEY
 app.config['PERMANENT_SESSION_LIFETIME'] = 86400  # 24 hours
 app.config['SESSION_COOKIE_SAMESITE'] = "Lax"     # other sites cannot use somebody's sign-in
 
+
+@app.url_defaults
+def _version_of_static_files(endpoint, values):
+    """/static/js/x.js?v=5.24.1: a proxy such as Cloudflare lets browsers keep these files for hours, and an
+    old script with a new page leaves parts of it empty. A new version has a new address."""
+    if endpoint == "static":
+        values.setdefault("v", APP_VERSION)
+
+
 # ─── Global State ────────────────────────────────────────────────────────────
 nodes = []
 node_statuses = {}        # ip_key -> {"online": bool, "ms": int, "last_check": str}
